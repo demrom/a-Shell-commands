@@ -12,6 +12,7 @@ import re
 import shlex
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import Annotated
@@ -273,8 +274,14 @@ def build(
             "log": str(log),
         }
         write_changed(receipt_path, (json.dumps(receipt, indent=2) + "\n").encode())
+    return emit_catalog(source, name, server, artifact.read_bytes(), receipt)
+
+
+def emit_catalog(source: Path, name: str, server: str | None, data: bytes, receipt: dict):
     digest = receipt["sha256"]
-    write_changed(source / "artifacts" / f"{digest}.wasm", artifact.read_bytes())
+    if data[:8] != b"\0asm\x01\0\0\0" or hashlib.sha256(data).hexdigest() != digest:
+        raise ValueError("Expected a core WebAssembly module matching the receipt")
+    write_changed(source / "artifacts" / f"{digest}.wasm", data)
     write_changed(source / "packages" / name, installer(name, digest, server).encode())
     write_changed(
         source / "receipts" / f"{name}.json",
@@ -376,5 +383,39 @@ def main(
         raise typer.Exit(0) from None
 
 
+def artifact_main(
+    module: Path,
+    name: Annotated[str, typer.Option(help="Private pkg name.")],
+    source: Annotated[Path, typer.Option(help="Directory to serve as a pkg source.")],
+    provenance: Annotated[Path, typer.Option(help="JSON source and toolchain pins.")],
+):
+    """Add a prebuilt core WebAssembly command to the same pkg catalog."""
+    try:
+        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", name):
+            raise ValueError("Invalid package name")
+        data = module.read_bytes()
+        pins = json.loads(provenance.read_bytes())
+        if not isinstance(pins, dict):
+            raise TypeError("Provenance must be a JSON object")
+        receipt = pins | {
+            "name": name,
+            "target": TARGET,
+            "sha256": hashlib.sha256(data).hexdigest(),
+            "bytes": len(data),
+        }
+        print(json.dumps(emit_catalog(source.resolve(), name, None, data, receipt), indent=2))
+    except BrokenPipeError:
+        raise typer.Exit(0) from None
+    except (TypeError, ValueError, OSError) as error:
+        console.print(f"Error: {error}", markup=False)
+        raise typer.Exit(1) from None
+    except KeyboardInterrupt:
+        raise typer.Exit(130) from None
+
+
 if __name__ == "__main__":
-    app()
+    if sys.argv[1:2] == ["pack-wasm"]:
+        del sys.argv[1]
+        typer.run(artifact_main)
+    else:
+        app()

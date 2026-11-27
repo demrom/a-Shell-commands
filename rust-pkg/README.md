@@ -40,3 +40,9 @@ uv run rust-pkg/build.py sd --version 1.0.0 --bin sd --name rust-sd --source /tm
 `--git` takes a public repository and a full commit SHA as `--version`. An optional `--server` fixes the download base URL; by default the installer uses `PKG_SERVER` so the catalog can be relocated. Other build languages can emit the same pkg layout without changing the app.
 
 The sd patch replaces mmap with buffered I/O only on WASI and retains the original temporary-file replacement path. WASI Preview 1 lacks chmod: that replacement uses the host's default permissions, not the original file mode. WASI catalog entries target files, stdio and CPU workloads; do not infer network, process creation, or threading support from a successful compile.
+
+## GNU coreutils process preview
+
+Push the owned `ci/wasm-pkg-gnu-process` ref to run the same WASM pkg workflow, with `process-overlay-version` pinning the full reviewed `demrom/a-shell` CI commit that contains `wasm-process/`. It builds unmodified GNU coreutils 9.12 sources with pinned WASI SDK 34 and Binaryen 133 and uses the same catalog writer and installer as Rust. Catalog names are `gnu-ls`, `gnu-sort`, `gnu-env` and `gnu-timeout`. The GPL utilities stay in this artifact; none is bundled with the app or published in a release. The artifact's `sources/` directory contains the pinned upstream archive and COPYING, the exact BSD-licensed overlay and its LICENSE, and the build recipe. Roll back by running `pkg remove` for each installed name. Re-run with the same input and compare the catalog receipts and WASM bytes.
+
+`build.py pack-wasm MODULE --name NAME --source CATALOG --provenance PINS.json` takes a prebuilt core module and appends it to the same catalog. It computes SHA-256 and size itself. The provenance object records build inputs, not evidence of runtime behavior.

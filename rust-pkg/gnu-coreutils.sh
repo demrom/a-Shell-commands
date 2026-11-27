@@ -1,0 +1,78 @@
+#!/usr/bin/env bash
+# Build unmodified upstream C sources; keep the GPL executables in the private pkg catalog.
+set -euo pipefail
+if [ "$#" != 4 ]; then
+  printf 'Usage: %s CATALOG WORK_DIRECTORY APP_OVERLAY_DIRECTORY APP_OVERLAY_COMMIT\n' "$0" >&2
+  exit 2
+fi
+catalog=$1
+work=$2
+overlay=$3
+overlay_commit=$4
+sdk=${WASI_SDK_PATH:?set WASI_SDK_PATH to pinned WASI SDK 34}
+wasm_opt=${WASM_OPT:?set WASM_OPT to pinned Binaryen 133}
+version=9.12
+source_digest=a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e210
+source_url="https://ftp.gnu.org/gnu/coreutils/coreutils-$version.tar.xz"
+recipe_dir=$(cd "$(dirname "$0")" && pwd)
+builder="$recipe_dir/build.py"
+case "$overlay_commit" in
+  *[!0-9a-f]*) exit 2 ;;
+esac
+test "${#overlay_commit}" = 40
+case "$work:$catalog:$overlay:$sdk:$wasm_opt" in *' '*) printf 'Use absolute working paths without spaces\n' >&2; exit 2 ;; esac
+for path in "$work" "$catalog" "$overlay" "$sdk" "$wasm_opt"; do test "${path:0:1}" = /; done
+"$wasm_opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
+mkdir -p "$work"
+exec 3>&1 >"$work/build.log" 2>&1
+trap 'tail -n 80 "$work/build.log" >&3' EXIT
+archive="$work/coreutils-$version.tar.xz"
+curl --fail --silent --show-error --location --retry 3 "$source_url" -o "$archive"
+printf '%s  %s\n' "$source_digest" "$archive" | sha256sum --check
+source="$work/coreutils-$version"
+tar -xJf "$archive" -C "$work"
+export LC_ALL=C SOURCE_DATE_EPOCH=0
+cc=("$sdk/bin/clang" --target=wasm32-unknown-wasip1 "--sysroot=$sdk/share/wasi-sysroot")
+for stem in process signals fork; do
+  "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -I "$overlay/include" \
+    -c "$overlay/$stem.c" -o "$work/$stem.o"
+done
+"$sdk/bin/llvm-ar" rcs "$work/libashell-process.a" "$work/"{process,signals,fork}.o
+
+# Configure measures capabilities by linking the same archive as the binaries.
+# Never assert that plain fork works; this overlay supports a pre-exec continuation only.
+cd "$work"
+mkdir -p build
+cd "$work/build"
+CC="${cc[*]}" AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" \
+  CPPFLAGS="-I$overlay/include -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_PROCESS_CLOCKS" \
+  CFLAGS="-O2 -g0 -ffile-prefix-map=$work=/build" \
+  LDFLAGS="-Wl,--export-if-defined=__stack_pointer" \
+  LIBS="$work/libashell-process.a -lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-mman -lwasi-emulated-process-clocks" \
+  "$source/configure" --host=wasm32-unknown-wasi --build="$("$source/build-aux/config.guess")" \
+  --disable-nls --disable-threads --disable-acl --disable-xattr --disable-libcap --without-selinux \
+  --without-libgmp
+# Named targets do not automatically generate Automake's BUILT_SOURCES.
+make -j2 -f Makefile -f - ashell-built-sources <<'MAKE'
+ashell-built-sources: $(BUILT_SOURCES)
+MAKE
+make -j2 src/ls src/sort src/env src/timeout
+
+sources="$catalog/sources"
+mkdir -p "$sources"
+cp "$archive" "$sources/"
+cp "$source/COPYING" "$sources/COPYING.coreutils"
+cp "$recipe_dir/gnu-coreutils.sh" "$sources/"
+overlay_repo=$(git -C "$overlay" rev-parse --show-toplevel)
+git -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$sources/ashell-overlay.tar"
+
+jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha256 "$source_digest" \
+  --arg overlay_commit "$overlay_commit" --arg overlay_url "https://github.com/demrom/a-shell/tree/$overlay_commit/wasm-process" \
+  '{source:"GNU coreutils",version:$version,source_url:$source_url,archive_sha256:$archive_sha256,overlay_commit:$overlay_commit,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133}' \
+  > "$work/provenance.json"
+for command in ls sort env timeout; do
+  "$wasm_opt" "src/$command" -O2 --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
+    -o "$work/$command.wasm"
+  uv run "$builder" pack-wasm "$work/$command.wasm" --name "gnu-$command" \
+    --source "$catalog" --provenance "$work/provenance.json"
+done

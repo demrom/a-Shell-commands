@@ -28,6 +28,8 @@ jobs:
     if: github.repository == 'demrom/a-Shell-commands'
     runs-on: ubuntu-24.04
     timeout-minutes: 30
+    env:
+      GNU_CATALOG: ${{ github.ref == 'refs/heads/ci/wasm-pkg-gnu-process' }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -37,9 +39,10 @@ jobs:
           version: '0.11.21'
           enable-cache: false
       - name: Prepare pinned Rust toolchain
+        if: env.GNU_CATALOG != 'true'
         run: rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
-      - name: Prepare pinned WASI SDK for tree-sitter
-        if: inputs.probe_ast_grep
+      - name: Prepare pinned WASI SDK
+        if: inputs.probe_ast_grep || env.GNU_CATALOG == 'true'
         run: |
           sdk="$RUNNER_TEMP/wasi-sdk.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
@@ -48,11 +51,47 @@ jobs:
           mkdir -p "$RUNNER_TEMP/wasi-sdk"
           tar -xzf "$sdk" --strip-components=1 -C "$RUNNER_TEMP/wasi-sdk"
           {
+            echo "WASI_SDK_PATH=$RUNNER_TEMP/wasi-sdk"
             echo "CC_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/clang"
             echo "CXX_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/clang++"
             echo "AR_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/llvm-ar"
           } >> "$GITHUB_ENV"
+      - name: Read pinned GNU overlay commit
+        if: env.GNU_CATALOG == 'true'
+        id: overlay
+        run: |
+          commit=$(<rust-pkg/process-overlay-version)
+          [[ "$commit" =~ ^[a-f0-9]{40}$ ]]
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: env.GNU_CATALOG == 'true'
+        with:
+          repository: demrom/a-shell
+          ref: ${{ steps.overlay.outputs.commit }}
+          path: process-overlay
+          sparse-checkout: wasm-process
+          persist-credentials: false
+      - name: Prepare pinned Binaryen
+        if: env.GNU_CATALOG == 'true'
+        run: |
+          binaryen="$RUNNER_TEMP/binaryen.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/WebAssembly/binaryen/releases/download/version_133/binaryen-version_133-x86_64-linux.tar.gz' -o "$binaryen"
+          echo "2dc9c7813f5375db93d96ead4b78222fcc3e2677bbb832297af4797782a37489  $binaryen" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/binaryen"
+          tar -xzf "$binaryen" --strip-components=1 -C "$RUNNER_TEMP/binaryen"
+          echo "WASM_OPT=$RUNNER_TEMP/binaryen/bin/wasm-opt" >> "$GITHUB_ENV"
+      - name: Build private GNU coreutils catalog
+        if: env.GNU_CATALOG == 'true'
+        id: gnu
+        env:
+          OVERLAY_COMMIT: ${{ steps.overlay.outputs.commit }}
+        run: |
+          test "$(git -C "$GITHUB_WORKSPACE/process-overlay" rev-parse HEAD)" = "$OVERLAY_COMMIT"
+          bash rust-pkg/gnu-coreutils.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/gnu-build" \
+            "$GITHUB_WORKSPACE/process-overlay/wasm-process" "$OVERLAY_COMMIT"
       - name: Build catalog
+        if: env.GNU_CATALOG != 'true'
         id: build
         env:
           CATALOG_TARGET: ${{ inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
@@ -78,6 +117,15 @@ jobs:
           name: wasm-pkg-${{ github.sha }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/catalog
           if-no-files-found: error
+          retention-days: 14
+      - name: Upload GNU build diagnostics
+        if: failure() && steps.gnu.outcome == 'failure'
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: gnu-logs-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/gnu-build/build.log
+            ${{ runner.temp }}/gnu-build/build/config.log
           retention-days: 14
       - name: Upload Cargo diagnostics
         if: failure() && steps.build.outcome == 'failure'
