@@ -1,0 +1,56 @@
+name: ShellCheck WASI source reproducibility
+
+on:
+  push:
+    branches: [ci/wasm-pkg-shellcheck-src]
+    paths:
+      - .github/workflows/wasm-pkg-shellcheck-src.yml
+      - rust-pkg/shellcheck-src.Dockerfile
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.repository == 'demrom/a-Shell-commands' && github.ref == 'refs/heads/ci/wasm-pkg-shellcheck-src'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [first, second]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build independently from source
+        run: |
+          docker buildx build --no-cache --platform linux/amd64 --progress plain \
+            --output "type=local,dest=$RUNNER_TEMP/shellcheck" \
+            --file rust-pkg/shellcheck-src.Dockerfile .
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: shellcheck-source-${{ matrix.copy }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/shellcheck
+          if-no-files-found: error
+          retention-days: 14
+  compare:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: shellcheck-source-*-${{ github.run_attempt }}
+      - name: Compare source builds and identify the catalog import
+        env:
+          ATTEMPT: ${{ github.run_attempt }}
+        run: |
+          first="shellcheck-source-first-$ATTEMPT"
+          second="shellcheck-source-second-$ATTEMPT"
+          import=f9d99fa45ae12d5b735425e6a32f6ea3cc550095b1e82ec1b770141470278c20
+          sha256sum "$first/shellcheck.wasm" "$second/shellcheck.wasm" | tee -a "$GITHUB_STEP_SUMMARY"
+          printf 'Catalog import SHA-256: %s\n' "$import" | tee -a "$GITHUB_STEP_SUMMARY"
+          diff -u "$first/apt-packages.txt" "$second/apt-packages.txt" || true
+          diff -u "$first/plan.json" "$second/plan.json" || true
+          cmp "$first/shellcheck.wasm" "$second/shellcheck.wasm"
