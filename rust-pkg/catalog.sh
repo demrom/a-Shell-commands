@@ -24,8 +24,9 @@ case ${3:-supported} in
     build coreutils 0.13.0 coreutils --no-default-features --features feat_wasm
     ;;
   ast-grep)
-    # Explicit probe: the upstream CLI does not currently compile for WASI.
-    build ast-grep 0.51.3 ast-grep
+    # The upstream sg alias spawns a process. Package the actual CLI under sg.
+    uv run "$builder" ast-grep --version 0.51.3 --bin ast-grep \
+      --name sg --source "$catalog" --cache "$cache" || status=1
     ;;
   *) echo "Unknown catalog target: $3" >&2; exit 2 ;;
 esac

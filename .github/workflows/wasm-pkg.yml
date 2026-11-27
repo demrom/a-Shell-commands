@@ -39,7 +39,7 @@ jobs:
       - name: Prepare pinned Rust toolchain
         run: rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
       - name: Prepare pinned WASI SDK for tree-sitter
-        if: inputs.probe_ast_grep
+        if: inputs.probe_ast_grep || github.ref == 'refs/heads/ci/wasm-pkg-sg'
         run: |
           sdk="$RUNNER_TEMP/wasi-sdk.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
@@ -55,7 +55,7 @@ jobs:
       - name: Build catalog
         id: build
         env:
-          CATALOG_TARGET: ${{ inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
+          CATALOG_TARGET: ${{ (inputs.probe_ast_grep || github.ref == 'refs/heads/ci/wasm-pkg-sg') && 'ast-grep' || 'supported' }}
         run: rust-pkg/catalog.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/cargo-build" "$CATALOG_TARGET"
       - name: Inspect and hash payloads
         run: |

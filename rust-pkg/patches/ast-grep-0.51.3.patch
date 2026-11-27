@@ -1,0 +1,1107 @@
+diff --git i/Cargo.toml w/Cargo.toml
+index a5965d3..06a6403 100644
+--- i/Cargo.toml
++++ w/Cargo.toml
+@@ -94,15 +94,18 @@ version = "0.51.3"
+ default-features = false
+ 
+ [dependencies.ast-grep-dynamic]
++optional = true
+ version = "0.51.3"
+ 
+ [dependencies.ast-grep-language]
+ version = "0.51.3"
+ 
+ [dependencies.ast-grep-lsp]
++optional = true
+ version = "0.51.3"
+ 
+ [dependencies.ast-grep-outline]
++optional = true
+ version = "0.51.3"
+ 
+ [dependencies.clap]
+@@ -116,21 +119,26 @@ version = "4.5.2"
+ version = "0.13.0"
+ 
+ [dependencies.crossterm]
++optional = true
+ version = "0.29.0"
+ 
+ [dependencies.dashmap]
++optional = true
+ version = "6.0.0"
+ 
+ [dependencies.directories]
++optional = true
+ version = "6.0.0"
+ 
+ [dependencies.fs2]
++optional = true
+ version = "0.4.3"
+ 
+ [dependencies.ignore]
+ version = "0.4.22"
+ 
+ [dependencies.inquire]
++optional = true
+ version = "0.9.0"
+ 
+ [dependencies.regex]
+@@ -165,12 +173,15 @@ version = "1.13.2"
+ version = "3.10.1"
+ 
+ [dependencies.termimad]
++optional = true
+ version = "0.35.1"
+ 
+ [dependencies.terminal-light]
++optional = true
+ version = "1.8.0"
+ 
+ [dependencies.tokio]
++optional = true
+ version = "1.37.0"
+ features = [
+     "rt-multi-thread",
+@@ -178,6 +189,7 @@ features = [
+ ]
+ 
+ [dependencies.tracing-subscriber]
++optional = true
+ version = "0.3"
+ features = ["env-filter"]
+ 
+diff --git i/src/config.rs w/src/config.rs
+index 8d44577..0aaab68 100644
+--- i/src/config.rs
++++ w/src/config.rs
+@@ -1,5 +1,5 @@
+ use crate::custom_language::CustomLanguageAction;
+-use crate::lang::{CustomLang, LanguageGlobs, SerializableInjection, SgLang};
++use crate::lang::{LanguageGlobs, SerializableInjection, SgLang};
+ use crate::utils::{ErrorContext as EC, IgnoreFile, RuleOverwrite, RuleTrace};
+ 
+ use anyhow::{Context, Result};
+@@ -46,7 +46,7 @@ pub struct AstGrepConfig {
+   pub util_dirs: Option<Vec<PathBuf>>,
+   /// configuration for custom languages
+   #[serde(skip_serializing_if = "Option::is_none")]
+-  pub custom_languages: Option<HashMap<String, CustomLang>>,
++  pub custom_languages: Option<HashMap<String, serde_json::Value>>,
+   /// additional outline rule files for built-in languages, relative to the project
+   #[serde(skip_serializing_if = "Option::is_none")]
+   pub outline_rules: Option<HashMap<SupportLang, PathBuf>>,
+@@ -112,12 +112,12 @@ impl ProjectConfig {
+   /// The outer Result is for definitely wrong config.
+   pub fn setup(
+     config_path: Option<PathBuf>,
+-    custom_languages: CustomLanguageAction,
++    _custom_languages: CustomLanguageAction,
+   ) -> Result<Result<Self>> {
+     let Some((project_dir, mut sg_config)) = Self::discover_project(config_path)? else {
+       return Ok(Err(anyhow::anyhow!(EC::ProjectNotExist)));
+     };
+-    let outline_rules = collect_outline_rules(&project_dir, &sg_config, custom_languages);
++    let outline_rules = collect_outline_rules(&project_dir, &sg_config);
+     let config = ProjectConfig {
+       project_dir,
+       rule_dirs: std::mem::take(&mut sg_config.rule_dirs),
+@@ -127,7 +127,7 @@ impl ProjectConfig {
+       no_ignore: sg_config.no_ignore.take(),
+     };
+     // sg_config will not use rule dirs and test configs anymore
+-    register_custom_language(&config.project_dir, sg_config, custom_languages)?;
++    register_languages(sg_config)?;
+     Ok(Ok(config))
+   }
+ }
+@@ -135,20 +135,8 @@ impl ProjectConfig {
+ fn collect_outline_rules(
+   project_dir: &Path,
+   sg_config: &AstGrepConfig,
+-  custom_languages: CustomLanguageAction,
+ ) -> Vec<PathBuf> {
+-  let mut outline_rules = if custom_languages == CustomLanguageAction::Load {
+-    sg_config
+-      .custom_languages
+-      .as_ref()
+-      .into_iter()
+-      .flat_map(HashMap::values)
+-      .filter_map(|lang| lang.outline_rules.as_ref())
+-      .map(|path| project_dir.join(path))
+-      .collect()
+-  } else {
+-    vec![]
+-  };
++  let mut outline_rules = Vec::new();
+   if let Some(project_rules) = &sg_config.outline_rules {
+     let mut paths: Vec<_> = project_rules
+       .values()
+@@ -160,23 +148,9 @@ fn collect_outline_rules(
+   outline_rules
+ }
+ 
+-fn register_custom_language(
+-  project_dir: &Path,
+-  sg_config: AstGrepConfig,
+-  action: CustomLanguageAction,
+-) -> Result<()> {
+-  if let Some(custom_langs) = sg_config.custom_languages {
+-    match action {
+-      CustomLanguageAction::Load => {
+-        SgLang::register_custom_language(project_dir, custom_langs)?;
+-      }
+-      CustomLanguageAction::Ignore if !custom_langs.is_empty() => {
+-        eprintln!(
+-          "Warning: custom languages are ignored because native libraries can execute malicious code. Review the project before using `--custom-languages allow`."
+-        );
+-      }
+-      CustomLanguageAction::Ignore => {}
+-    }
++fn register_languages(sg_config: AstGrepConfig) -> Result<()> {
++  if sg_config.custom_languages.is_some_and(|langs| !langs.is_empty()) {
++    eprintln!("Warning: native custom languages are not available on WASI.");
+   }
+   if let Some(globs) = sg_config.language_globs {
+     SgLang::register_globs(globs)?;
+diff --git i/src/custom_language.rs w/src/custom_language.rs
+index b36ec79..bb6613c 100644
+--- i/src/custom_language.rs
++++ w/src/custom_language.rs
+@@ -1,32 +1,15 @@
+-use crate::config::find_config_path_with_default;
+-use crate::utils::ErrorContext as EC;
+-
+-use anyhow::{Context, Result};
++use anyhow::Result;
+ use clap::ValueEnum;
+-use directories::ProjectDirs;
+-use fs2::FileExt;
+-use std::collections::BTreeSet;
+-use std::fs::{self, OpenOptions};
+-use std::io::{IsTerminal, Write};
+-use std::path::{Path, PathBuf};
+-
+-const TRUST_DIR_ENV: &str = "AST_GREP_TRUST_DIR";
++use std::path::Path;
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq, ValueEnum)]
+ pub enum CustomLanguagePolicy {
+-  /// Load native custom language libraries for this invocation.
+-  Allow,
+-  /// Skip native custom language libraries without reporting an error.
++  /// Skip native custom language libraries, which cannot load on WASI.
+   Ignore,
+-  /// Load native custom language libraries and remember this project.
+-  Trust,
+-  /// Forget this project and ignore its native custom language libraries.
+-  Revoke,
+ }
+ 
+ #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+ pub enum CustomLanguageAction {
+-  Load,
+   Ignore,
+ }
+ 
+@@ -58,10 +41,7 @@ pub fn parse_policy(args: &[String]) -> Option<CustomLanguagePolicy> {
+     };
+     if let Some(value) = value {
+       policy = match value {
+-        "allow" => Some(CustomLanguagePolicy::Allow),
+         "ignore" => Some(CustomLanguagePolicy::Ignore),
+-        "trust" => Some(CustomLanguagePolicy::Trust),
+-        "revoke" => Some(CustomLanguagePolicy::Revoke),
+         _ => Some(CustomLanguagePolicy::Ignore),
+       };
+     }
+@@ -71,171 +51,8 @@ pub fn parse_policy(args: &[String]) -> Option<CustomLanguagePolicy> {
+ }
+ 
+ pub fn resolve(
+-  policy: Option<CustomLanguagePolicy>,
+-  config_path: Option<&Path>,
++  _policy: Option<CustomLanguagePolicy>,
++  _config_path: Option<&Path>,
+ ) -> Result<CustomLanguageAction> {
+-  match policy {
+-    Some(CustomLanguagePolicy::Trust) => {
+-      eprintln!(
+-        "WARNING: native custom languages execute code with your permissions. \
+-ast-grep remembers the configuration path, not its contents."
+-      );
+-      confirm_trust(config_path)?;
+-      set_trusted(config_path, true)?;
+-      Ok(CustomLanguageAction::Load)
+-    }
+-    Some(CustomLanguagePolicy::Revoke) => {
+-      set_trusted(config_path, false)?;
+-      Ok(CustomLanguageAction::Ignore)
+-    }
+-    None if is_trusted(config_path) => Ok(CustomLanguageAction::Load),
+-    Some(CustomLanguagePolicy::Allow) => Ok(CustomLanguageAction::Load),
+-    Some(CustomLanguagePolicy::Ignore) | None => Ok(CustomLanguageAction::Ignore),
+-  }
+-}
+-
+-fn confirm_trust(config_path: Option<&Path>) -> Result<()> {
+-  if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+-    return Err(anyhow::anyhow!(EC::TrustRequiresInteractiveTerminal));
+-  }
+-  let config_path = canonical_config_path(config_path)?;
+-  let prompt = format!(
+-    "Trust native custom languages configured by {}?",
+-    config_path.display()
+-  );
+-  if !inquire::Confirm::new(&prompt)
+-    .with_default(false)
+-    .prompt()?
+-  {
+-    anyhow::bail!("Custom language trust was not granted");
+-  }
+-  Ok(())
+-}
+-
+-fn is_trusted(config_path: Option<&Path>) -> bool {
+-  canonical_config_path(config_path)
+-    .and_then(|path| {
+-      let store_path = trust_store_path()?;
+-      load_store(&store_path).map(|store| store.contains(&path))
+-    })
+-    .unwrap_or(false)
+-}
+-
+-fn set_trusted(config_path: Option<&Path>, trusted: bool) -> Result<()> {
+-  let config_path = if trusted {
+-    canonical_config_path(config_path)?
+-  } else {
+-    config_path_for_revoke(config_path)?
+-  };
+-  let store_path = trust_store_path()?;
+-  let parent = store_path.parent().expect("trust store path has a parent");
+-  fs::create_dir_all(parent).context("Cannot create the ast-grep configuration directory")?;
+-  let lock = OpenOptions::new()
+-    .read(true)
+-    .write(true)
+-    .create(true)
+-    .truncate(false)
+-    .open(parent.join("trusted-configs.lock"))
+-    .context("Cannot open the ast-grep trust store lock")?;
+-  FileExt::lock_exclusive(&lock).context("Cannot lock the ast-grep trust store")?;
+-
+-  let mut store = load_store(&store_path)?;
+-  let changed = if trusted {
+-    store.insert(config_path)
+-  } else {
+-    store.remove(&config_path)
+-  };
+-  if changed {
+-    save_store(&store_path, &store)?;
+-  }
+-  Ok(())
+-}
+-
+-fn load_store(path: &Path) -> Result<BTreeSet<PathBuf>> {
+-  match fs::read(path) {
+-    Ok(json) => serde_json::from_slice(&json).context("Cannot parse the ast-grep trust store"),
+-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(BTreeSet::new()),
+-    Err(error) => Err(error).context("Cannot read the ast-grep trust store"),
+-  }
+-}
+-
+-fn save_store(path: &Path, store: &BTreeSet<PathBuf>) -> Result<()> {
+-  let parent = path.parent().expect("trust store path has a parent");
+-  let mut temp = tempfile::NamedTempFile::new_in(parent)?;
+-  temp.write_all(&serde_json::to_vec_pretty(store)?)?;
+-  temp.persist(path).map_err(|error| error.error)?;
+-  Ok(())
+-}
+-
+-fn trust_store_path() -> Result<PathBuf> {
+-  if let Some(path) = std::env::var_os(TRUST_DIR_ENV) {
+-    return Ok(PathBuf::from(path).join("trusted-configs.json"));
+-  }
+-  let dirs = ProjectDirs::from("", "", "ast-grep")
+-    .context("Cannot determine the ast-grep configuration directory")?;
+-  Ok(dirs.config_dir().join("trusted-configs.json"))
+-}
+-
+-fn canonical_config_path(config_path: Option<&Path>) -> Result<PathBuf> {
+-  let config_path = find_config_path_with_default(config_path.map(Path::to_path_buf))?
+-    .context("Cannot find the ast-grep configuration file")?;
+-  fs::canonicalize(config_path).context("Cannot resolve the ast-grep configuration path")
+-}
+-
+-fn config_path_for_revoke(config_path: Option<&Path>) -> Result<PathBuf> {
+-  let config_path = find_config_path_with_default(config_path.map(Path::to_path_buf))?
+-    .context("Cannot find the ast-grep configuration file")?;
+-  match fs::canonicalize(&config_path) {
+-    Ok(path) => Ok(path),
+-    Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+-      let file_name = config_path
+-        .file_name()
+-        .context("Configuration path must have a file name")?;
+-      let parent = config_path
+-        .parent()
+-        .filter(|parent| !parent.as_os_str().is_empty())
+-        .unwrap_or_else(|| Path::new("."));
+-      Ok(
+-        fs::canonicalize(parent)
+-          .context("Cannot resolve the ast-grep configuration directory")?
+-          .join(file_name),
+-      )
+-    }
+-    Err(error) => Err(error).context("Cannot resolve the ast-grep configuration path"),
+-  }
+-}
+-
+-#[cfg(test)]
+-mod test {
+-  use super::*;
+-
+-  fn parse(args: &[&str]) -> Option<CustomLanguagePolicy> {
+-    parse_policy(
+-      &args
+-        .iter()
+-        .map(|arg| (*arg).to_string())
+-        .collect::<Vec<_>>(),
+-    )
+-  }
+-
+-  #[test]
+-  fn test_parse_policy() {
+-    assert_eq!(parse(&["sg", "scan"]), None);
+-    assert_eq!(
+-      parse(&["sg", "scan", "--custom-languages=allow"]),
+-      Some(CustomLanguagePolicy::Allow),
+-    );
+-    assert_eq!(
+-      parse(&["sg", "run", "--", "--custom-languages", "allow"]),
+-      None,
+-    );
+-    assert_eq!(
+-      parse(&["sg", "scan", "--custom-languages", "trust"]),
+-      Some(CustomLanguagePolicy::Trust),
+-    );
+-    assert_eq!(
+-      parse(&["sg", "scan", "--custom-languages=revoke"]),
+-      Some(CustomLanguagePolicy::Revoke),
+-    );
+-  }
++  Ok(CustomLanguageAction::Ignore)
+ }
+diff --git i/src/lang/injection.rs w/src/lang/injection.rs
+index 4e8f040..28f71e8 100644
+--- i/src/lang/injection.rs
++++ w/src/lang/injection.rs
+@@ -79,7 +79,6 @@ fn merge_default_injecatable(ret: &mut HashMap<SgLang, Injection>) {
+   for (lang, injection) in ret {
+     let langs = match lang {
+       SgLang::Builtin(b) => b.injectable_languages(),
+-      SgLang::Custom(c) => c.injectable_languages(),
+     };
+     let Some(langs) = langs else {
+       continue;
+@@ -123,7 +122,6 @@ pub fn injectable_languages(lang: SgLang) -> Option<&'static [&'static str]> {
+   let Some(injection) = injections.iter().find(|i| i.0 == lang) else {
+     return match lang {
+       SgLang::Builtin(b) => b.injectable_languages(),
+-      SgLang::Custom(c) => c.injectable_languages(),
+     };
+   };
+   Some(&injection.1)
+@@ -134,7 +132,6 @@ pub fn extract_injections<L: LanguageExt>(
+   root: Node<StrDoc<L>>,
+ ) -> Vec<(String, Vec<TSRange>)> {
+   let mut ret = match lang {
+-    SgLang::Custom(c) => c.extract_injections(root.clone()),
+     SgLang::Builtin(b) => b.extract_injections(root.clone()),
+   };
+   let injections = LANG_INJECTIONS.get().map(|v| v.as_slice()).unwrap_or(&[]);
+diff --git i/src/lang/mod.rs w/src/lang/mod.rs
+index 98fc432..cfffafd 100644
+--- i/src/lang/mod.rs
++++ w/src/lang/mod.rs
+@@ -1,26 +1,22 @@
+ mod injection;
+ mod lang_globs;
+ 
+-use crate::utils::ErrorContext as EC;
+-
+-use anyhow::{Context, Result};
++use anyhow::Result;
+ use ast_grep_core::matcher::{Pattern, PatternBuilder, PatternError};
+ use ast_grep_core::{
+   Node,
+   tree_sitter::{StrDoc, TSLanguage, TSRange},
+ };
+-use ast_grep_dynamic::DynamicLang;
+ use ast_grep_language::{Language, LanguageExt, SupportLang};
+ use ignore::types::Types;
+ use serde::{Deserialize, Serialize};
+ 
+ use std::borrow::Cow;
+-use std::collections::{HashMap, HashSet};
++use std::collections::HashSet;
+ use std::fmt::{Debug, Display, Formatter};
+ use std::path::Path;
+ use std::str::FromStr;
+ 
+-pub use ast_grep_dynamic::CustomLang;
+ pub use injection::SerializableInjection;
+ pub use lang_globs::LanguageGlobs;
+ 
+@@ -29,25 +25,17 @@ pub use lang_globs::LanguageGlobs;
+ pub enum SgLang {
+   // inlined support lang expando char
+   Builtin(SupportLang),
+-  Custom(DynamicLang),
+ }
+ 
+ impl SgLang {
+   pub fn file_types(&self) -> Types {
+     let default_types = match self {
+       Builtin(b) => b.file_types(),
+-      Custom(c) => c.file_types(),
+     };
+     lang_globs::merge_globs(self, default_types)
+   }
+ 
+-  // register_globs must be called after register_custom_language
+-  pub fn register_custom_language(base: &Path, langs: HashMap<String, CustomLang>) -> Result<()> {
+-    CustomLang::register(base, langs).context(EC::CustomLanguage)
+-  }
+-
+   // TODO: add tests
+-  // register_globs must be called after register_custom_language
+   pub fn register_globs(langs: LanguageGlobs) -> Result<()> {
+     lang_globs::register(langs)
+   }
+@@ -57,9 +45,7 @@ impl SgLang {
+   }
+ 
+   pub fn all_langs() -> Vec<Self> {
+-    let builtin = SupportLang::all_langs().iter().copied().map(Self::Builtin);
+-    let customs = DynamicLang::all_langs().into_iter().map(Self::Custom);
+-    builtin.chain(customs).collect()
++    SupportLang::all_langs().iter().copied().map(Self::Builtin).collect()
+   }
+ 
+   pub fn injectable_sg_langs(&self) -> Option<impl Iterator<Item = Self>> {
+@@ -98,7 +84,6 @@ impl Display for SgLang {
+   fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
+     match self {
+       Builtin(b) => write!(f, "{b}"),
+-      Custom(c) => write!(f, "{}", c.name()),
+     }
+   }
+ }
+@@ -107,7 +92,6 @@ impl Debug for SgLang {
+   fn fmt(&self, f: &mut Formatter) -> std::fmt::Result {
+     match self {
+       Builtin(b) => write!(f, "{b:?}"),
+-      Custom(c) => write!(f, "{:?}", c.name()),
+     }
+   }
+ }
+@@ -133,8 +117,6 @@ impl FromStr for SgLang {
+   fn from_str(s: &str) -> Result<Self, Self::Err> {
+     if let Ok(b) = SupportLang::from_str(s) {
+       Ok(SgLang::Builtin(b))
+-    } else if let Ok(c) = DynamicLang::from_str(s) {
+-      Ok(SgLang::Custom(c))
+     } else {
+       Err(SgLangErr::LanguageNotSupported(s.into()))
+     }
+@@ -146,18 +128,12 @@ impl From<SupportLang> for SgLang {
+     Self::Builtin(value)
+   }
+ }
+-impl From<DynamicLang> for SgLang {
+-  fn from(value: DynamicLang) -> Self {
+-    Self::Custom(value)
+-  }
+-}
+ 
+ use SgLang::*;
+ impl Language for SgLang {
+   fn pre_process_pattern<'q>(&self, query: &'q str) -> Cow<'q, str> {
+     match self {
+       Builtin(b) => b.pre_process_pattern(query),
+-      Custom(c) => c.pre_process_pattern(query),
+     }
+   }
+ 
+@@ -165,7 +141,6 @@ impl Language for SgLang {
+   fn meta_var_char(&self) -> char {
+     match self {
+       Builtin(b) => b.meta_var_char(),
+-      Custom(c) => c.meta_var_char(),
+     }
+   }
+ 
+@@ -173,28 +148,24 @@ impl Language for SgLang {
+   fn expando_char(&self) -> char {
+     match self {
+       Builtin(b) => b.expando_char(),
+-      Custom(c) => c.expando_char(),
+     }
+   }
+ 
+   fn kind_to_id(&self, kind: &str) -> u16 {
+     match self {
+       Builtin(b) => b.kind_to_id(kind),
+-      Custom(c) => c.kind_to_id(kind),
+     }
+   }
+   fn field_to_id(&self, field: &str) -> Option<u16> {
+     match self {
+       Builtin(b) => b.field_to_id(field),
+-      Custom(c) => c.field_to_id(field),
+     }
+   }
+   fn from_path<P: AsRef<Path>>(path: P) -> Option<Self> {
+-    // respect user overriding like languageGlobs and custom lang
++    // Respect project overrides before falling back to built-in languages.
+     // TODO: test this preference
+     let path = path.as_ref();
+     lang_globs::from_path(path)
+-      .or_else(|| DynamicLang::from_path(path).map(Custom))
+       .or_else(|| SupportLang::from_path(path).map(Builtin))
+   }
+   fn build_pattern(&self, builder: &PatternBuilder) -> std::result::Result<Pattern, PatternError> {
+@@ -206,7 +177,6 @@ impl LanguageExt for SgLang {
+   fn get_ts_language(&self) -> TSLanguage {
+     match self {
+       Builtin(b) => b.get_ts_language(),
+-      Custom(c) => c.get_ts_language(),
+     }
+   }
+ 
+diff --git i/src/lib.rs w/src/lib.rs
+index 42410ab..08c3342 100644
+--- i/src/lib.rs
++++ w/src/lib.rs
+@@ -2,14 +2,10 @@ mod completions;
+ mod config;
+ mod custom_language;
+ mod lang;
+-mod lsp;
+-mod new;
+-mod outline;
+ mod print;
+ mod run;
+ mod scan;
+ mod utils;
+-mod verify;
+ 
+ use anyhow::Result;
+ use clap::{Parser, Subcommand};
+@@ -18,13 +14,9 @@ use std::{path::PathBuf, process::ExitCode};
+ use completions::{CompletionsArg, run_shell_completion};
+ use config::ProjectConfig;
+ use custom_language::CustomLanguagePolicy;
+-use lsp::{LspArg, run_language_server};
+-use new::{NewArg, run_create_new};
+-use outline::{OutlineArg, run_outline};
+ use run::{RunArg, run_with_pattern};
+ use scan::{ScanArg, run_with_config};
+ use utils::exit_with_error;
+-use verify::{TestArg, run_test_rule};
+ 
+ const LOGO: &str = r#"
+ Search and Rewrite code at large scale using AST pattern.
+@@ -59,14 +51,6 @@ enum Commands {
+   Run(RunArg),
+   /// Scan and rewrite code by configuration.
+   Scan(ScanArg),
+-  /// Test ast-grep rules.
+-  Test(TestArg),
+-  /// Create new ast-grep project or items like rules/tests.
+-  New(NewArg),
+-  /// Start language server.
+-  Lsp(LspArg),
+-  /// Explore code structure for symbols, imports, exports, and members.
+-  Outline(OutlineArg),
+   /// Generate shell completion script.
+   Completions(CompletionsArg),
+   /// Generate rule docs for current configuration. (Not Implemented Yet)
+@@ -153,10 +137,6 @@ pub fn main_with_args(args: impl Iterator<Item = String>) -> Result<ExitCode> {
+   match app.command {
+     Commands::Run(arg) => run_with_pattern(arg, project),
+     Commands::Scan(arg) => run_with_config(arg, project),
+-    Commands::Test(arg) => run_test_rule(arg, project),
+-    Commands::New(arg) => run_create_new(arg, project),
+-    Commands::Lsp(arg) => run_language_server(arg, project).map(|_| ExitCode::SUCCESS),
+-    Commands::Outline(arg) => run_outline(arg, project),
+     Commands::Completions(arg) => run_shell_completion::<App>(arg),
+     #[cfg(debug_assertions)]
+     Commands::Docs => todo!("todo, generate rule docs based on current config"),
+diff --git i/src/print/colored_print/markdown.rs w/src/print/colored_print/markdown.rs
+index 485f5ca..267500b 100644
+--- i/src/print/colored_print/markdown.rs
++++ w/src/print/colored_print/markdown.rs
+@@ -1,52 +1,15 @@
+ use crate::lang::SgLang;
+ use ast_grep_config::RuleConfig;
+-use dashmap::DashMap;
+-use termimad::MadSkin;
+ 
+-/// A Markdown renderer that caches rendered notes to avoid recomputing.
+-pub struct Markdown {
+-  cache: DashMap<String, String>,
+-  skin: MadSkin,
+-}
++// WASI has no terminal query support. Print notes as written.
++pub struct Markdown;
+ 
+ impl Markdown {
+-  pub fn new(color: bool) -> Self {
+-    Self {
+-      cache: DashMap::new(),
+-      skin: Self::skin(color),
+-    }
++  pub fn new(_color: bool) -> Self {
++    Self
+   }
+ 
+   pub fn render_note(&self, rule: &RuleConfig<SgLang>) -> Option<String> {
+-    let note = rule.note.as_ref()?;
+-    if let Some(cached) = self.cache.get(&rule.id) {
+-      return Some(cached.clone());
+-    }
+-    let rendered = self.skin.text(note, None).to_string();
+-    self.cache.insert(rule.id.clone(), rendered.clone());
+-    Some(rendered)
+-  }
+-
+-  fn skin(color: bool) -> MadSkin {
+-    if !color {
+-      return MadSkin::no_style();
+-    }
+-    let is_light = is_light_terminal();
+-    if is_light {
+-      MadSkin::default_light()
+-    } else {
+-      MadSkin::default_dark()
+-    }
+-  }
+-}
+-
+-fn is_light_terminal() -> bool {
+-  use terminal_light as tl;
+-  // prefer using env instead of escape sequences
+-  // https://github.com/ast-grep/ast-grep/issues/2114
+-  if let Ok(color) = tl::env::bg_color() {
+-    tl::Color::Ansi(color).luma() > 0.6
+-  } else {
+-    tl::luma().is_ok_and(|l| l > 0.6)
++    rule.note.clone()
+   }
+ }
+diff --git i/src/run.rs w/src/run.rs
+index defb247..2105ecf 100644
+--- i/src/run.rs
++++ w/src/run.rs
+@@ -6,7 +6,7 @@ use ast_grep_config::{Fixer, Rule, parse_selector};
+ use ast_grep_core::{MatchStrictness, Matcher, Pattern};
+ use ast_grep_language::{Language, LanguageExt};
+ use clap::{Args, Parser, ValueEnum, builder::PossibleValue};
+-use ignore::WalkParallel;
++use ignore::Walk;
+ 
+ use crate::config::ProjectConfig;
+ use crate::lang::SgLang;
+@@ -208,6 +208,9 @@ pub fn run_with_pattern(mut arg: RunArg, project: Result<ProjectConfig>) -> Resu
+   let printer = ColoredPrinter::stdout(arg.output.color)
+     .heading(arg.heading)
+     .context(context);
++  if arg.output.interactive {
++    anyhow::bail!("Interactive editing is not available on WASI");
++  }
+   let interactive = arg.output.needs_interactive();
+   if interactive {
+     let from_stdin = arg.input.stdin;
+@@ -253,7 +256,7 @@ impl Worker for RunWithInferredLang {
+ }
+ 
+ impl PathWorker for RunWithInferredLang {
+-  fn build_walk(&self) -> Result<WalkParallel> {
++  fn build_walk(&self) -> Result<Walk> {
+     self.arg.input.walk()
+   }
+   fn get_trace(&self) -> &FileTrace {
+@@ -357,7 +360,7 @@ impl Worker for RunWithSpecificLang {
+ }
+ 
+ impl PathWorker for RunWithSpecificLang {
+-  fn build_walk(&self) -> Result<WalkParallel> {
++  fn build_walk(&self) -> Result<Walk> {
+     let lang = self.arg.lang.expect("must present");
+     self.arg.input.walk_lang(lang)
+   }
+diff --git i/src/scan.rs w/src/scan.rs
+index 8acb3f2..dc762b6 100644
+--- i/src/scan.rs
++++ w/src/scan.rs
+@@ -9,7 +9,7 @@ use ast_grep_config::{
+ use ast_grep_core::{NodeMatch, tree_sitter::StrDoc};
+ use ast_grep_language::SupportLang;
+ use clap::Args;
+-use ignore::WalkParallel;
++use ignore::Walk;
+ 
+ use crate::config::{ProjectConfig, read_rule_file, with_rule_stats};
+ use crate::lang::SgLang;
+@@ -107,6 +107,9 @@ pub fn run_with_config(mut arg: ScanArg, project: Result<ProjectConfig>) -> Resu
+   let printer = ColoredPrinter::stdout(arg.output.color)
+     .style(arg.report_style)
+     .context(context);
++  if arg.output.interactive {
++    anyhow::bail!("Interactive editing is not available on WASI");
++  }
+   let interactive = arg.output.needs_interactive();
+   if interactive {
+     let from_stdin = arg.input.stdin;
+@@ -251,7 +254,7 @@ impl PathWorker for ScanWithConfig {
+   fn print_skip(&self, path: &Path, err: &anyhow::Error) -> Result<()> {
+     self.trace.print_skip(path, err)
+   }
+-  fn build_walk(&self) -> Result<WalkParallel> {
++  fn build_walk(&self) -> Result<Walk> {
+     let mut langs = HashSet::new();
+     self.configs.for_each_rule(|rule| {
+       langs.insert(rule.language);
+diff --git i/src/utils/args.rs w/src/utils/args.rs
+index 36e2446..29b52a6 100644
+--- i/src/utils/args.rs
++++ w/src/utils/args.rs
+@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
+ use ast_grep_config::Severity;
+ use clap::{Args, ValueEnum};
+ use ignore::{
+-  WalkBuilder, WalkParallel,
++  WalkBuilder, Walk,
+   overrides::{Override, OverrideBuilder},
+ };
+ use regex::Regex;
+@@ -103,20 +103,20 @@ impl InputArgs {
+     Ok(walk_builder)
+   }
+ 
+-  pub fn walk(&self) -> Result<WalkParallel> {
+-    Ok(self.walk_basic()?.build_parallel())
++  pub fn walk(&self) -> Result<Walk> {
++    Ok(self.walk_basic()?.build())
+   }
+ 
+-  pub fn walk_langs(&self, langs: impl Iterator<Item = SgLang>) -> Result<WalkParallel> {
++  pub fn walk_langs(&self, langs: impl Iterator<Item = SgLang>) -> Result<Walk> {
+     let types = SgLang::file_types_for_langs(langs);
+     let mut builder = self.walk_basic()?;
+-    Ok(builder.types(types).build_parallel())
++    Ok(builder.types(types).build())
+   }
+ 
+-  pub fn walk_lang(&self, lang: SgLang) -> Result<WalkParallel> {
++  pub fn walk_lang(&self, lang: SgLang) -> Result<Walk> {
+     let types = lang.augmented_file_type();
+     let mut builder = self.walk_basic()?;
+-    Ok(builder.types(types).build_parallel())
++    Ok(builder.types(types).build())
+   }
+ }
+ 
+diff --git i/src/utils/error_context.rs w/src/utils/error_context.rs
+index 791d9ac..d45ef65 100644
+--- i/src/utils/error_context.rs
++++ w/src/utils/error_context.rs
+@@ -1,7 +1,7 @@
+ use ansi_term::{Color, Style};
+ use anyhow::{Error, Result};
+ 
+-use crossterm::tty::IsTty;
++use std::io::IsTerminal;
+ use std::fmt;
+ use std::path::PathBuf;
+ use std::process::ExitCode;
+@@ -390,7 +390,7 @@ impl fmt::Display for ErrorFormat<'_> {
+       description,
+       link,
+     } = ErrorMessage::from_context(self.context);
+-    let needs_color = std::io::stderr().is_tty();
++    let needs_color = std::io::stderr().is_terminal();
+     let style = if needs_color {
+       ErrorStyle::colored()
+     } else {
+diff --git i/src/utils/mod.rs w/src/utils/mod.rs
+index aa2f28e..ddf1bf8 100644
+--- i/src/utils/mod.rs
++++ w/src/utils/mod.rs
+@@ -17,13 +17,6 @@ pub use worker::{Items, MaxItemCounter, PathWorker, StdInWorker, Worker};
+ use crate::lang::SgLang;
+ 
+ use anyhow::{Context, Result};
+-use crossterm::{
+-  cursor::MoveTo,
+-  event::{self, Event, KeyCode, KeyModifiers},
+-  execute,
+-  terminal::{self, EnterAlternateScreen, LeaveAlternateScreen},
+-  terminal::{Clear, ClearType},
+-};
+ use smallvec::{SmallVec, smallvec};
+ 
+ use ast_grep_config::{Rule, RuleCollection};
+@@ -33,68 +26,21 @@ use ast_grep_language::{Language, LanguageExt};
+ use std::fmt;
+ use std::fs::read_to_string;
+ use std::io::Write;
+-use std::io::stdout;
+ use std::path::{Path, PathBuf};
+ use std::str::FromStr;
+ 
+ type AstGrep = ast_grep_core::AstGrep<StrDoc<SgLang>>;
+ 
+-fn read_char() -> Result<char> {
+-  loop {
+-    if let Event::Key(evt) = event::read()? {
+-      match evt.code {
+-        KeyCode::Tab => break Ok('\t'),
+-        KeyCode::Enter => break Ok('\n'),
+-        KeyCode::Char('c') if evt.modifiers.contains(KeyModifiers::CONTROL) => break Ok('q'),
+-        KeyCode::Char(c) => break Ok(c),
+-        _ => (),
+-      }
+-    }
+-  }
+-}
+-
+-/// Prompts for user input on STDOUT
+-fn prompt_reply_stdout(prompt: &str) -> Result<char> {
+-  let mut stdout = std::io::stdout();
+-  write!(stdout, "{prompt}")?;
+-  stdout.flush()?;
+-  terminal::enable_raw_mode()?;
+-  let ret = read_char();
+-  terminal::disable_raw_mode()?;
+-  ret
+-}
+-
+-// clear screen
+ pub fn clear() -> Result<()> {
+-  execute!(stdout(), Clear(ClearType::All), MoveTo(0, 0))?;
+-  Ok(())
+-  // https://github.com/console-rs/console/blob/be1c2879536c90ffc2b54938b5964084f5fef67d/src/common_term.rs#L56
+-  // print!("\r\x1b[2J\r\x1b[H");
++  anyhow::bail!("Interactive editing is not available on WASI")
+ }
+ 
+-pub fn run_in_alternate_screen<T>(f: impl FnOnce() -> Result<T>) -> Result<T> {
+-  execute!(stdout(), EnterAlternateScreen)?;
+-  clear()?;
+-  let ret = f();
+-  // it is possible f panics and leaves the terminal in alternate screen mode
+-  // this may not be worth handling, see #1499
+-  execute!(stdout(), LeaveAlternateScreen)?;
+-  ret
++pub fn run_in_alternate_screen<T>(_f: impl FnOnce() -> Result<T>) -> Result<T> {
++  anyhow::bail!("Interactive editing is not available on WASI")
+ }
+ 
+-pub fn prompt(prompt_text: &str, letters: &str, default: Option<char>) -> Result<char> {
+-  loop {
+-    let input = prompt_reply_stdout(prompt_text)?;
+-    if let Some(default) = default
+-      && input == '\n'
+-    {
+-      return Ok(default);
+-    }
+-    if letters.contains(input) {
+-      return Ok(input);
+-    }
+-    eprintln!("Unrecognized command, try again?")
+-  }
++pub fn prompt(_prompt_text: &str, _letters: &str, _default: Option<char>) -> Result<char> {
++  anyhow::bail!("Interactive editing is not available on WASI")
+ }
+ 
+ #[derive(Debug)]
+diff --git i/src/utils/worker.rs w/src/utils/worker.rs
+index bcd7eb3..c709563 100644
+--- i/src/utils/worker.rs
++++ w/src/utils/worker.rs
+@@ -1,37 +1,31 @@
+ use crate::print::Printer;
+ use crate::utils::FileTrace;
+ 
+-use anyhow::{Result, anyhow};
+-use ignore::{DirEntry, WalkParallel, WalkState};
++use anyhow::Result;
++use ignore::{DirEntry, Walk};
+ 
+ use std::path::{Path, PathBuf};
+ use std::process::ExitCode;
+ use std::sync::atomic::{AtomicUsize, Ordering};
+-use std::sync::{Arc, mpsc};
+ 
+ /// A trait to abstract how ast-grep discovers work Items.
+ ///
+-/// It follows multiple-producer-single-consumer pattern.
+-/// ast-grep will produce items in one or more separate thread(s) and
+-/// `consume_items` in the main thread, blocking the function return.
++/// WASI Preview 1 does not provide threads. Consume a lazy stream of items
++/// on the same thread that discovers and parses files.
+ /// Worker at the moment has two main flavors:
+ /// * PathWorker: discovers files on the file system, based on ignore
+ /// * StdInWorker: parse text content from standard input stream
+ pub trait Worker: Sync + Send {
+-  /// `consume_items` will run in a separate single thread.
+-  /// printing matches or error reporting can happen here.
++  /// Print matches or report errors as the iterator yields items.
+   fn consume_items<P: Printer>(&self, items: Items<P::Processed>, printer: P) -> Result<ExitCode>;
+ }
+ 
+ /// A trait to abstract how ast-grep discovers, parses and processes files.
+ ///
+-/// It follows multiple-producer-single-consumer pattern.
+-/// ast-grep discovers files in parallel by `build_walk`.
+-/// Then every file is parsed and filtered in `produce_item`.
+-/// Finally, `produce_item` will send `Item` to the consumer thread.
++/// Walk one file at a time and let the printer pull the processed items.
+ pub trait PathWorker: Worker {
+-  /// WalkParallel will determine what files will be processed.
+-  fn build_walk(&self) -> Result<WalkParallel>;
++  /// Walk will determine what files will be processed.
++  fn build_walk(&self) -> Result<Walk>;
+   /// Record trace for the worker.
+   fn get_trace(&self) -> &FileTrace;
+   /// Print why a file was skipped when entity inspection is enabled.
+@@ -53,7 +47,7 @@ pub trait PathWorker: Worker {
+   where
+     Self: Sized + 'static,
+   {
+-    run_worker(Arc::new(self), printer)
++    run_worker(&self, printer)
+   }
+ }
+ 
+@@ -68,7 +62,7 @@ pub trait StdInWorker: Worker {
+     let source = std::io::read_to_string(std::io::stdin())?;
+     let processor = printer.get_processor();
+     if let Ok(items) = self.parse_stdin::<P>(source, &processor) {
+-      self.consume_items(Items::once(items)?, printer)
++      self.consume_items(Items(Box::new(items.into_iter())), printer)
+     } else {
+       // return exit code 2 on parse error
+       Ok(ExitCode::from(2))
+@@ -76,25 +70,11 @@ pub trait StdInWorker: Worker {
+   }
+ }
+ 
+-pub struct Items<T>(mpsc::Receiver<T>);
+-impl<T> Iterator for Items<T> {
++pub struct Items<'a, T>(Box<dyn Iterator<Item = T> + 'a>);
++impl<T> Iterator for Items<'_, T> {
+   type Item = T;
+   fn next(&mut self) -> Option<Self::Item> {
+-    // TODO: add error reporting here
+-    self.0.recv().ok()
+-  }
+-}
+-impl<T> Items<T> {
+-  fn once(items: Vec<T>) -> Result<Self> {
+-    let (tx, rx) = mpsc::channel();
+-    for item in items {
+-      // use write to avoid send/sync trait bound
+-      match tx.send(item) {
+-        Ok(_) => (),
+-        Err(e) => return Err(anyhow!(e.to_string())),
+-      };
+-    }
+-    Ok(Items(rx))
++    self.0.next()
+   }
+ }
+ 
+@@ -145,58 +125,35 @@ fn filter_result(
+   Ok(Some(normalize_path(entry.into_path())))
+ }
+ 
+-fn run_worker<W: PathWorker + ?Sized + 'static, P: Printer>(
+-  worker: Arc<W>,
++fn run_worker<W: PathWorker, P: Printer>(
++  worker: &W,
+   printer: P,
+ ) -> Result<ExitCode> {
+-  let (tx, rx) = mpsc::channel();
+-  let w = worker.clone();
+   let walker = worker.build_walk()?;
+   let processor = printer.get_processor();
+-  // walker run will block the thread
+-  std::thread::spawn(move || {
+-    let tx = tx;
+-    let processor = processor;
+-    walker.run(|| {
+-      let tx = tx.clone();
+-      let w = w.clone();
+-      let processor = &processor;
+-      Box::new(move |result| {
+-        let p = match filter_result(result) {
+-          Ok(Some(path)) => path,
+-          Ok(None) => return WalkState::Continue,
+-          Err((path, err)) => {
+-            let stats = w.get_trace();
+-            stats.add_scanned();
+-            stats.add_skipped();
+-            _ = w.print_skip(&path, &err);
+-            return WalkState::Continue;
+-          }
+-        };
+-        let stats = w.get_trace();
+-        stats.add_scanned();
+-        let items = match w.produce_item::<P>(&p, processor) {
+-          Ok(items) => items,
+-          Err(err) => {
+-            stats.add_skipped();
+-            _ = w.print_skip(&p, &err);
+-            return WalkState::Continue;
+-          }
+-        };
+-        for result in items {
+-          match tx.send(result) {
+-            Ok(_) => continue,
+-            Err(_) => return WalkState::Quit,
+-          }
++  let items = walker
++    .map_while(|entry| (!worker.should_stop()).then_some(entry))
++    .flat_map(|entry| {
++      let stats = worker.get_trace();
++      let (path, result) = match filter_result(entry) {
++        Ok(Some(path)) => {
++          let result = worker.produce_item::<P>(&path, &processor);
++          (path, result)
+         }
+-        if w.should_stop() {
+-          return WalkState::Quit;
++        Ok(None) => return Vec::new(),
++        Err((path, err)) => (path, Err(err)),
++      };
++      stats.add_scanned();
++      match result {
++        Ok(items) => items,
++        Err(err) => {
++          stats.add_skipped();
++          _ = worker.print_skip(&path, &err);
++          Vec::new()
+         }
+-        WalkState::Continue
+-      })
++      }
+     });
+-  });
+-  worker.consume_items(Items(rx), printer)
++  worker.consume_items(Items(Box::new(items)), printer)
+ }
+ 
+ pub struct MaxItemCounter(AtomicUsize);
