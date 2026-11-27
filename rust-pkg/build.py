@@ -24,6 +24,8 @@ app = typer.Typer(add_completion=False)
 console = Console(stderr=True)
 TARGET = "wasm32-wasip1"
 TOOLCHAIN = Path(__file__).with_name("rust-toolchain-version").read_text().strip()
+# rust-embed otherwise embeds runner-local extraction times in Numbat's modules.
+SOURCE_DATE_EPOCH = "0"
 
 
 def run(command: list[str], **kwargs) -> subprocess.CompletedProcess:
@@ -139,6 +141,7 @@ def build(
         "git": git,
         "target": TARGET,
         "toolchain": TOOLCHAIN,
+        "source_date_epoch": SOURCE_DATE_EPOCH,
         "features": features,
         "no_default_features": no_default_features,
     }
@@ -180,7 +183,7 @@ def build(
             "--root",
             str(work / "install"),
             "--target-dir",
-            str(cache / "target"),
+            str(cache / f"target-{TOOLCHAIN}-{SOURCE_DATE_EPOCH}"),
         ]
         command += (
             ["--git", git, "--rev", version] if git else ["--version", f"={version}"]
@@ -235,6 +238,7 @@ def build(
         if no_default_features:
             command += ["--no-default-features"]
         environment = os.environ | {
+            "SOURCE_DATE_EPOCH": SOURCE_DATE_EPOCH,
             "CARGO_PROFILE_RELEASE_OPT_LEVEL": "z",
             "CARGO_PROFILE_RELEASE_LTO": "fat",
             "CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "1",
