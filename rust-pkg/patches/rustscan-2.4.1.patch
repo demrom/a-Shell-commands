@@ -1,0 +1,950 @@
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -3,21 +3,6 @@
+ version = 4
+ 
+ [[package]]
+-name = "addr2line"
+-version = "0.24.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "dfbe277e56a376000877090da837660b4427aad530e3028d44e0bffe4f89a1c1"
+-dependencies = [
+- "gimli",
+-]
+-
+-[[package]]
+-name = "adler2"
+-version = "2.0.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "512761e0bb2578dd7380c6baaa0f4ce03e84f95e960231d1dec8bf4d7d6e2627"
+-
+-[[package]]
+ name = "ahash"
+ version = "0.8.11"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -110,119 +95,6 @@
+ checksum = "6b964d184e89d9b6b67dd2715bc8e74cf3107fb2b529990c90cf517326150bf4"
+ 
+ [[package]]
+-name = "async-channel"
+-version = "1.9.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "81953c529336010edd6d8e358f886d9581267795c61b19475b71314bffa46d35"
+-dependencies = [
+- "concurrent-queue",
+- "event-listener 2.5.3",
+- "futures-core",
+-]
+-
+-[[package]]
+-name = "async-channel"
+-version = "2.3.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "89b47800b0be77592da0afd425cc03468052844aff33b84e33cc696f64e77b6a"
+-dependencies = [
+- "concurrent-queue",
+- "event-listener-strategy",
+- "futures-core",
+- "pin-project-lite",
+-]
+-
+-[[package]]
+-name = "async-executor"
+-version = "1.13.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "30ca9a001c1e8ba5149f91a74362376cc6bc5b919d92d988668657bd570bdcec"
+-dependencies = [
+- "async-task",
+- "concurrent-queue",
+- "fastrand",
+- "futures-lite",
+- "slab",
+-]
+-
+-[[package]]
+-name = "async-global-executor"
+-version = "2.4.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "05b1b633a2115cd122d73b955eadd9916c18c8f510ec9cd1686404c60ad1c29c"
+-dependencies = [
+- "async-channel 2.3.1",
+- "async-executor",
+- "async-io",
+- "async-lock",
+- "blocking",
+- "futures-lite",
+- "once_cell",
+-]
+-
+-[[package]]
+-name = "async-io"
+-version = "2.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "43a2b323ccce0a1d90b449fd71f2a06ca7faa7c54c2751f06c9bd851fc061059"
+-dependencies = [
+- "async-lock",
+- "cfg-if",
+- "concurrent-queue",
+- "futures-io",
+- "futures-lite",
+- "parking",
+- "polling",
+- "rustix",
+- "slab",
+- "tracing",
+- "windows-sys 0.59.0",
+-]
+-
+-[[package]]
+-name = "async-lock"
+-version = "3.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ff6e472cdea888a4bd64f342f09b3f50e1886d32afe8df3d663c01140b811b18"
+-dependencies = [
+- "event-listener 5.4.0",
+- "event-listener-strategy",
+- "pin-project-lite",
+-]
+-
+-[[package]]
+-name = "async-std"
+-version = "1.13.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c634475f29802fde2b8f0b505b1bd00dfe4df7d4a000f0b36f7671197d5c3615"
+-dependencies = [
+- "async-channel 1.9.0",
+- "async-global-executor",
+- "async-io",
+- "async-lock",
+- "crossbeam-utils",
+- "futures-channel",
+- "futures-core",
+- "futures-io",
+- "futures-lite",
+- "gloo-timers",
+- "kv-log-macro",
+- "log",
+- "memchr",
+- "once_cell",
+- "pin-project-lite",
+- "pin-utils",
+- "slab",
+- "wasm-bindgen-futures",
+-]
+-
+-[[package]]
+-name = "async-task"
+-version = "4.7.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8b75356056920673b02621b35afd0f7dda9306d03c79a30f5c56c44cf256e3de"
+-
+-[[package]]
+ name = "async-trait"
+ version = "0.1.86"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -234,58 +106,18 @@
+ ]
+ 
+ [[package]]
+-name = "atomic-waker"
+-version = "1.1.2"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1505bd5d3d116872e7271a6d4e16d81d0c8570876c8de68093a09ac269d8aac0"
+-
+-[[package]]
+ name = "autocfg"
+ version = "1.4.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ace50bade8e6234aa140d9a2f552bbee1db4d353f69b8217bc503490fc1a9f26"
+ 
+ [[package]]
+-name = "backtrace"
+-version = "0.3.74"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8d82cb332cdfaed17ae235a638438ac4d4839913cc2af585c3c6746e8f8bee1a"
+-dependencies = [
+- "addr2line",
+- "cfg-if",
+- "libc",
+- "miniz_oxide",
+- "object",
+- "rustc-demangle",
+- "windows-targets 0.52.6",
+-]
+-
+-[[package]]
+-name = "base64"
+-version = "0.21.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "9d297deb1925b89f2ccc13d7635fa0714f12c87adce1c75356b39ca9b7178567"
+-
+-[[package]]
+ name = "bitflags"
+ version = "2.8.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8f68f53c83ab957f72c32642f3868eec03eb974d1fb82e453128456482613d36"
+ 
+ [[package]]
+-name = "blocking"
+-version = "1.6.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "703f41c54fc768e63e091340b424302bb1c29ef4aa0c7f10fe849dfb114d29ea"
+-dependencies = [
+- "async-channel 2.3.1",
+- "async-task",
+- "futures-io",
+- "futures-lite",
+- "piper",
+-]
+-
+-[[package]]
+ name = "bumpalo"
+ version = "3.17.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -310,15 +142,6 @@
+ checksum = "37b2a672a2cb129a2e41c10b1224bb368f9f37a2b16b612598138befd7b37eb5"
+ 
+ [[package]]
+-name = "cc"
+-version = "1.2.15"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c736e259eea577f443d5c86c304f9f4ae0295c43f3ba05c21f1d66b5f06001af"
+-dependencies = [
+- "shlex",
+-]
+-
+-[[package]]
+ name = "cfg-if"
+ version = "1.0.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -431,15 +254,6 @@
+ checksum = "ffb474a9c3219a8254ead020421ecf1b90427f29b55f6aae9a2471fa62c126ef"
+ 
+ [[package]]
+-name = "concurrent-queue"
+-version = "2.5.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "4ca0197aee26d1ae37445ee532fefce43251d24cc7c166799f4d46817f1d3973"
+-dependencies = [
+- "crossbeam-utils",
+-]
+-
+-[[package]]
+ name = "criterion"
+ version = "0.5.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -602,39 +416,6 @@
+ ]
+ 
+ [[package]]
+-name = "event-listener"
+-version = "2.5.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0206175f82b8d6bf6652ff7d71a1e27fd2e4efde587fd368662814d6ec1d9ce0"
+-
+-[[package]]
+-name = "event-listener"
+-version = "5.4.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3492acde4c3fc54c845eaab3eed8bd00c7a7d881f78bfc801e43a93dec1331ae"
+-dependencies = [
+- "concurrent-queue",
+- "parking",
+- "pin-project-lite",
+-]
+-
+-[[package]]
+-name = "event-listener-strategy"
+-version = "0.5.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3c3e4e0dd3673c1139bf041f3008816d9cf2946bbfac2945c09e523b8d7b05b2"
+-dependencies = [
+- "event-listener 5.4.0",
+- "pin-project-lite",
+-]
+-
+-[[package]]
+-name = "fastrand"
+-version = "2.3.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "37909eebbb50d72f9059c3b6d82c0463f2ff062c9e95845c43a6c9c0355411be"
+-
+-[[package]]
+ name = "form_urlencoded"
+ version = "1.2.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -692,19 +473,6 @@
+ checksum = "9e5c1b78ca4aae1ac06c48a526a655760685149f0d465d21f37abfe57ce075c6"
+ 
+ [[package]]
+-name = "futures-lite"
+-version = "2.6.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f5edaec856126859abb19ed65f39e90fea3a9574b9707f13539acf4abf7eb532"
+-dependencies = [
+- "fastrand",
+- "futures-core",
+- "futures-io",
+- "parking",
+- "pin-project-lite",
+-]
+-
+-[[package]]
+ name = "futures-macro"
+ version = "0.3.31"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -775,24 +543,6 @@
+ ]
+ 
+ [[package]]
+-name = "gimli"
+-version = "0.31.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "07e28edb80900c19c28f1072f2e8aeca7fa06b23cd4169cefe1af5aa3260783f"
+-
+-[[package]]
+-name = "gloo-timers"
+-version = "0.3.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "bbb143cf96099802033e0d4f4963b19fd2e0b728bcf076cd9cf7f6634f092994"
+-dependencies = [
+- "futures-channel",
+- "futures-core",
+- "js-sys",
+- "wasm-bindgen",
+-]
+-
+-[[package]]
+ name = "half"
+ version = "2.4.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -852,12 +602,9 @@
+  "ipnet",
+  "once_cell",
+  "rand 0.8.5",
+- "rustls",
+- "rustls-pemfile",
+  "thiserror 1.0.69",
+  "tinyvec",
+  "tokio",
+- "tokio-rustls",
+  "tracing",
+  "url",
+ ]
+@@ -877,26 +624,13 @@
+  "parking_lot",
+  "rand 0.8.5",
+  "resolv-conf",
+- "rustls",
+  "smallvec",
+  "thiserror 1.0.69",
+  "tokio",
+- "tokio-rustls",
+  "tracing",
+ ]
+ 
+ [[package]]
+-name = "hostname"
+-version = "0.3.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3c731c3e10504cc8ed35cfe2f1db4c9274c3d35fa486e3b31df46f068ef3e867"
+-dependencies = [
+- "libc",
+- "match_cfg",
+- "winapi",
+-]
+-
+-[[package]]
+ name = "humantime"
+ version = "2.1.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1067,7 +801,7 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b58db92f96b720de98181bbbe63c831e87005ab460c1bf306eb2622b4707997f"
+ dependencies = [
+- "socket2",
++ "socket2 0.5.8",
+  "widestring",
+  "windows-sys 0.48.0",
+  "winreg",
+@@ -1131,19 +865,10 @@
+ ]
+ 
+ [[package]]
+-name = "kv-log-macro"
+-version = "1.0.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0de8b303297635ad57c9f5059fd9cee7a47f8e8daa09df0fcd07dd39fb22977f"
+-dependencies = [
+- "log",
+-]
+-
+-[[package]]
+ name = "libc"
+-version = "0.2.170"
++version = "0.2.191"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "875b3680cb2f8f71bdcf9a30f38d48282f5d3c95cbf9b3fa57269bb5d5c06828"
++checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+ 
+ [[package]]
+ name = "libredox"
+@@ -1188,9 +913,6 @@
+ version = "0.4.26"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "30bde2b3dc3671ae49d8e2e9f044c7c005836e7a023ee57cffa25ab82764bb9e"
+-dependencies = [
+- "value-bag",
+-]
+ 
+ [[package]]
+ name = "lru-cache"
+@@ -1202,35 +924,20 @@
+ ]
+ 
+ [[package]]
+-name = "match_cfg"
+-version = "0.1.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "ffbee8634e0d45d258acb448e7eaab3fce7a0a467395d4d9f228e3c1f01fb2e4"
+-
+-[[package]]
+ name = "memchr"
+ version = "2.7.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "78ca9ab1a0babb1e7d5695e3530886289c18cf2f87ec19a575a0abdce112e3a3"
+ 
+ [[package]]
+-name = "miniz_oxide"
+-version = "0.8.5"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8e3e04debbb59698c15bacbb6d93584a8c0ca9cc3213cb423d31f760d8843ce5"
+-dependencies = [
+- "adler2",
+-]
+-
+-[[package]]
+ name = "mio"
+-version = "1.0.3"
++version = "1.2.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "2886843bf800fba2e3377cff24abf6379b4c4d5c6681eaf9ea5b0d15090450bd"
++checksum = "20521a903f02b0a573cd6840e9d0a5a0cc043d361fe924092cd70f8556cc9c4a"
+ dependencies = [
+  "libc",
+  "wasi 0.11.0+wasi-snapshot-preview1",
+- "windows-sys 0.52.0",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -1262,15 +969,6 @@
+ ]
+ 
+ [[package]]
+-name = "object"
+-version = "0.36.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "62948e14d923ea95ea2c7c86c71013138b66525b86bdc08d2dcc262bdb497b87"
+-dependencies = [
+- "memchr",
+-]
+-
+-[[package]]
+ name = "once_cell"
+ version = "1.20.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1310,12 +1008,6 @@
+ ]
+ 
+ [[package]]
+-name = "parking"
+-version = "2.2.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "f38d5652c16fde515bb1ecef450ab0f6a219d619a7274976324d5e377f7dceba"
+-
+-[[package]]
+ name = "parking_lot"
+ version = "0.12.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1357,17 +1049,6 @@
+ checksum = "8b870d8c151b6f2fb93e84a13146138f05d02ed11c7e7c54f8826aaaf7c9f184"
+ 
+ [[package]]
+-name = "piper"
+-version = "0.2.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "96c8c490f422ef9a4efd2cb5b42b76c8613d7e7dfc1caf667b8a3350a5acc066"
+-dependencies = [
+- "atomic-waker",
+- "fastrand",
+- "futures-io",
+-]
+-
+-[[package]]
+ name = "plotters"
+ version = "0.3.7"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1396,21 +1077,6 @@
+ ]
+ 
+ [[package]]
+-name = "polling"
+-version = "3.7.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a604568c3202727d1507653cb121dbd627a58684eb09a820fd746bee38b4442f"
+-dependencies = [
+- "cfg-if",
+- "concurrent-queue",
+- "hermit-abi",
+- "pin-project-lite",
+- "rustix",
+- "tracing",
+- "windows-sys 0.59.0",
+-]
+-
+-[[package]]
+ name = "ppv-lite86"
+ version = "0.2.20"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1429,12 +1095,6 @@
+ ]
+ 
+ [[package]]
+-name = "quick-error"
+-version = "1.2.3"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a1d01941d82fa2ab50be1e79e6714289dd7cde78eba4c074bc5a4374f650dfe0"
+-
+-[[package]]
+ name = "quote"
+ version = "1.0.38"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1575,27 +1235,9 @@
+ 
+ [[package]]
+ name = "resolv-conf"
+-version = "0.7.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "52e44394d2086d010551b14b53b1f24e31647570cd1deb0379e2c21b329aba00"
+-dependencies = [
+- "hostname",
+- "quick-error",
+-]
+-
+-[[package]]
+-name = "ring"
+-version = "0.17.11"
++version = "0.7.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "da5349ae27d3887ca812fb375b45a4fbb36d8d12d2df394968cd86e35683fe73"
+-dependencies = [
+- "cc",
+- "cfg-if",
+- "getrandom 0.2.15",
+- "libc",
+- "untrusted",
+- "windows-sys 0.52.0",
+-]
++checksum = "1e061d1b48cb8d38042de4ae0a7a6401009d6143dc80d2e2d6f31f0bdd6470c7"
+ 
+ [[package]]
+ name = "rlimit"
+@@ -1607,12 +1249,6 @@
+ ]
+ 
+ [[package]]
+-name = "rustc-demangle"
+-version = "0.1.24"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "719b953e2095829ee67db738b3bfa9fa368c94900df327b3f07fe6e794d2fe1f"
+-
+-[[package]]
+ name = "rustix"
+ version = "0.38.44"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1626,44 +1262,12 @@
+ ]
+ 
+ [[package]]
+-name = "rustls"
+-version = "0.21.12"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3f56a14d1f48b391359b22f731fd4bd7e43c97f3c50eee276f3aa09c94784d3e"
+-dependencies = [
+- "log",
+- "ring",
+- "rustls-webpki",
+- "sct",
+-]
+-
+-[[package]]
+-name = "rustls-pemfile"
+-version = "1.0.4"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "1c74cae0a4cf6ccbbf5f359f08efdf8ee7e1dc532573bf0db71968cb56b1448c"
+-dependencies = [
+- "base64",
+-]
+-
+-[[package]]
+-name = "rustls-webpki"
+-version = "0.101.7"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8b6275d1ee7a1cd780b64aca7726599a1dbc893b1e64144529e55c3c2f745765"
+-dependencies = [
+- "ring",
+- "untrusted",
+-]
+-
+-[[package]]
+ name = "rustscan"
+ version = "2.4.1"
+ dependencies = [
+  "ansi_term",
+  "anstream",
+  "anyhow",
+- "async-std",
+  "cidr-utils",
+  "clap",
+  "colored",
+@@ -1683,6 +1287,7 @@
+  "serde",
+  "serde_derive",
+  "text_placeholder",
++ "tokio",
+  "toml",
+  "wait-timeout",
+ ]
+@@ -1715,16 +1320,6 @@
+ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+ 
+ [[package]]
+-name = "sct"
+-version = "0.7.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "da046153aa2352493d6cb7da4b6e5c0c057d8a1d0a9aa8560baffdd945acd414"
+-dependencies = [
+- "ring",
+- "untrusted",
+-]
+-
+-[[package]]
+ name = "serde"
+ version = "1.0.218"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1766,12 +1361,6 @@
+ ]
+ 
+ [[package]]
+-name = "shlex"
+-version = "1.3.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "0fda2ff0d084019ba4d7c6f371c95d8fd75ce3524c3cb8fb653a3023f6323e64"
+-
+-[[package]]
+ name = "slab"
+ version = "0.4.9"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1797,6 +1386,16 @@
+ ]
+ 
+ [[package]]
++name = "socket2"
++version = "0.6.5"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
++dependencies = [
++ "libc",
++ "windows-sys 0.61.2",
++]
++
++[[package]]
+ name = "stable_deref_trait"
+ version = "1.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1928,27 +1527,16 @@
+ 
+ [[package]]
+ name = "tokio"
+-version = "1.43.0"
++version = "1.54.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3d61fa4ffa3de412bfea335c6ecff681de2b609ba3c77ef3e00e521813a9ed9e"
++checksum = "b52fd3255258d26fac7264ab5a76b53c13367136dc011d3d6ad4f8ed070396a3"
+ dependencies = [
+- "backtrace",
+  "bytes",
+  "libc",
+  "mio",
+  "pin-project-lite",
+- "socket2",
+- "windows-sys 0.52.0",
+-]
+-
+-[[package]]
+-name = "tokio-rustls"
+-version = "0.24.1"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "c28327cf380ac148141087fbfb9de9d7bd4e84ab5d2c28fbc911d753de8a7081"
+-dependencies = [
+- "rustls",
+- "tokio",
++ "socket2 0.6.5",
++ "windows-sys 0.61.2",
+ ]
+ 
+ [[package]]
+@@ -2023,12 +1611,6 @@
+ checksum = "00e2473a93778eb0bad35909dff6a10d28e63f792f16ed15e404fca9d5eeedbe"
+ 
+ [[package]]
+-name = "untrusted"
+-version = "0.9.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+-
+-[[package]]
+ name = "url"
+ version = "2.5.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2058,12 +1640,6 @@
+ checksum = "06abde3611657adf66d383f00b093d7faecc7fa57071cce2578660c9f1010821"
+ 
+ [[package]]
+-name = "value-bag"
+-version = "1.10.0"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "3ef4c4aa54d5d05a279399bfa921ec387b7aba77caf7a682ae8d86785b8fdad2"
+-
+-[[package]]
+ name = "version_check"
+ version = "0.9.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2130,19 +1706,6 @@
+ ]
+ 
+ [[package]]
+-name = "wasm-bindgen-futures"
+-version = "0.4.50"
+-source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "555d470ec0bc3bb57890405e5d4322cc9ea83cebb085523ced7be4144dac1e61"
+-dependencies = [
+- "cfg-if",
+- "js-sys",
+- "once_cell",
+- "wasm-bindgen",
+- "web-sys",
+-]
+-
+-[[package]]
+ name = "wasm-bindgen-macro"
+ version = "0.2.100"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2222,6 +1785,12 @@
+ checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+ 
+ [[package]]
++name = "windows-link"
++version = "0.2.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "f0805222e57f7521d6a62e36fa9163bc891acd422f971defe97d64e70d0a4fe5"
++
++[[package]]
+ name = "windows-sys"
+ version = "0.48.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2249,6 +1818,15 @@
+ ]
+ 
+ [[package]]
++name = "windows-sys"
++version = "0.61.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ae137229bcbd6cdf0f7b80a31df61766145077ddf49416a728b02cb3921ff3fc"
++dependencies = [
++ "windows-link",
++]
++
++[[package]]
+ name = "windows-targets"
+ version = "0.48.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -72,9 +72,6 @@
+ [dependencies.anyhow]
+ version = "1.0.40"
+ 
+-[dependencies.async-std]
+-version = "1.13.0"
+-
+ [dependencies.cidr-utils]
+ version = "0.6.1"
+ 
+@@ -105,7 +102,6 @@
+ 
+ [dependencies.hickory-resolver]
+ version = "0.24.3"
+-features = ["dns-over-rustls"]
+ 
+ [dependencies.itertools]
+ version = "0.14.0"
+@@ -119,8 +115,13 @@
+ [dependencies.rand]
+ version = "0.9.0"
+ 
+-[dependencies.rlimit]
+-version = "0.10.2"
++[dependencies.tokio]
++version = "1.54"
++features = [
++    "net",
++    "time",
++    "rt",
++]
+ 
+ [dependencies.serde]
+ version = "1.0.124"
+@@ -149,3 +150,6 @@
+ level = "warn"
+ priority = 0
+ check-cfg = ["cfg(tarpaulin_include)"]
++
++[target."cfg(unix)".dependencies.rlimit]
++version = "0.10.2"
+--- a/src/address.rs
++++ b/src/address.rs
+@@ -154,11 +154,12 @@
+             }
+             Resolver::new(config, ResolverOpts::default()).unwrap()
+         }
++        #[cfg(target_os = "wasi")]
++        None => Resolver::new(ResolverConfig::cloudflare(), ResolverOpts::default()).unwrap(),
++        #[cfg(not(target_os = "wasi"))]
+         None => match Resolver::from_system_conf() {
+             Ok(resolver) => resolver,
+-            Err(_) => {
+-                Resolver::new(ResolverConfig::cloudflare_tls(), ResolverOpts::default()).unwrap()
+-            }
++            Err(_) => Resolver::new(ResolverConfig::cloudflare(), ResolverOpts::default()).unwrap(),
+         },
+     }
+ }
+--- a/src/input.rs
++++ b/src/input.rs
+@@ -320,7 +320,9 @@
+ 
+ /// Constructs default path to config toml
+ pub fn default_config_path() -> PathBuf {
+-    let Some(mut config_path) = dirs::home_dir() else {
++    let Some(mut config_path) =
++        dirs::home_dir().or_else(|| std::env::var_os("HOME").map(PathBuf::from))
++    else {
+         panic!("Could not infer config file path.");
+     };
+     config_path.push(".rustscan.toml");
+--- a/src/main.rs
++++ b/src/main.rs
+@@ -10,7 +10,6 @@
+ use rustscan::{detail, funny_opening, output, warning};
+ 
+ use colorful::{Color, Colorful};
+-use futures::executor::block_on;
+ use std::collections::HashMap;
+ use std::net::IpAddr;
+ use std::string::ToString;
+@@ -35,7 +34,7 @@
+ /// Faster Nmap scanning with Rust
+ /// If you're looking for the actual scanning, check out the module Scanner
+ fn main() {
+-    #[cfg(not(unix))]
++    #[cfg(windows)]
+     let _ = ansi_term::enable_ansi_support();
+ 
+     env_logger::init();
+@@ -97,7 +96,11 @@
+     debug!("Scanner finished building: {:?}", scanner);
+ 
+     let mut portscan_bench = NamedTimer::start("Portscan");
+-    let scan_result = block_on(scanner.run());
++    let scan_result = tokio::runtime::Builder::new_current_thread()
++        .enable_all()
++        .build()
++        .unwrap()
++        .block_on(scanner.run());
+     portscan_bench.end();
+     benchmarks.push(portscan_bench);
+ 
+--- a/src/scanner/mod.rs
++++ b/src/scanner/mod.rs
+@@ -6,15 +6,25 @@
+ mod socket_iterator;
+ use socket_iterator::SocketIterator;
+ 
+-use async_std::net::TcpStream;
+-use async_std::prelude::*;
+-use async_std::{io, net::UdpSocket};
++use std::io;
++use tokio::net::{TcpStream, UdpSocket};
++
++async fn io_timeout<T>(
++    d: Duration,
++    f: impl std::future::Future<Output = io::Result<T>>,
++) -> io::Result<T> {
++    match tokio::time::timeout(d, f).await {
++        Ok(r) => r,
++        Err(_) => Err(io::Error::new(io::ErrorKind::TimedOut, "future timed out")),
++    }
++}
+ use colored::Colorize;
+ use futures::stream::FuturesUnordered;
++use futures::StreamExt;
+ use std::collections::BTreeMap;
+ use std::{
+     collections::HashSet,
+-    net::{IpAddr, Shutdown, SocketAddr},
++    net::{IpAddr, SocketAddr},
+     num::NonZeroU8,
+     time::Duration,
+ };
+@@ -148,9 +158,7 @@
+                         "Connection was successful, shutting down stream {}",
+                         &socket
+                     );
+-                    if let Err(e) = tcp_stream.shutdown(Shutdown::Both) {
+-                        debug!("Shutdown stream error {}", &e);
+-                    }
++                    drop(tcp_stream);
+                     self.fmt_ports(socket);
+ 
+                     debug!("Return Ok after {} tries", nr_try);
+@@ -214,7 +222,7 @@
+     /// ```
+     ///
+     async fn connect(&self, socket: SocketAddr) -> io::Result<TcpStream> {
+-        let stream = io::timeout(
++        let stream = io_timeout(
+             self.timeout,
+             async move { TcpStream::connect(socket).await },
+         )
+@@ -273,7 +281,7 @@
+                 udp_socket.connect(socket).await?;
+                 udp_socket.send(payload).await?;
+ 
+-                match io::timeout(wait, udp_socket.recv(&mut buf)).await {
++                match io_timeout(wait, udp_socket.recv(&mut buf)).await {
+                     Ok(size) => {
+                         debug!("Received {} bytes", size);
+                         self.fmt_ports(socket);
+--- a/src/scripts/mod.rs
++++ b/src/scripts/mod.rs
+@@ -297,7 +297,7 @@
+                         status.signal().unwrap()
+                     }
+ 
+-                    #[cfg(windows)]
++                    #[cfg(not(unix))]
+                     {
+                         return Err(anyhow!("Unknown exit status"));
+                     }

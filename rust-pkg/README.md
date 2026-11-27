@@ -9,6 +9,7 @@ The workflow uploads a stock pkg catalog (`list`, `packages/`, `artifacts/`, and
 | `rust-numbat` | Expression and script modes; no Rustyline editing, live exchange-rate fetching, or plotting. |
 | `rust-sd` | Regex and literal replacement with buffered WASI file I/O. |
 | `rust-coreutils` | The upstream `feat_wasm` multicall set. |
+| `rust-rustscan` | Wasmtime Preview 2 component: TCP connect scan and DNS over `wasi:sockets`. Tokio replaces async-std, which has no WASI backend; DNS-over-TLS, raise-ulimit and script execution are off. Needs an app with the `wasmtime` command. |
 | `rust-ast-grep` | Not published. [Pinned compiler probe](https://github.com/demrom/a-Shell-commands/actions/runs/45946705241) failed in `crossterm 0.29.0`: `E0432 unresolved import sys::position` and `E0425 cannot find function enable_raw_mode in module sys`. The CLI unconditionally pulls in terminal handling, LSP and dynamic loading. `wasm32-wasip1-threads` still has `target_os = "wasi"` and does not supply Crossterm's terminal backend. Prefer an iOS-native port for the existing CLI, or an upstream noninteractive WASI feature that gates these dependencies. |
 
 Use `probe_ast_grep: true` on a manual workflow dispatch to retry that build. It reports failure and uploads the compiler log if the pinned CLI still cannot compile. The batch entry point accepts `ast-grep` as its optional third argument for the same probe.
@@ -28,6 +29,8 @@ pkg install rust-sd
 printf 'alpha beta\n' | rust-sd beta gamma
 pkg remove rust-sd
 ```
+
+`--runtime wasmtime` builds a `wasm32-wasip2` component for apps that ship the `wasmtime` command (outbound TCP/UDP and DNS through `wasi:sockets`). Its installer runs `wasmtime compile` once and installs a `wasmtime --trusted-precompiled` launcher, so a run maps the compiled artifact instead of compiling in the command's worker. The artifact is tied to the app's Wasmtime build: after an app update changes the engine, run `pkg remove` and `pkg install` again. `--rustflags` passes crate-specific `RUSTFLAGS`, for example `--cfg tokio_unstable` for Tokio networking on WASI.
 
 The `rust-` prefix avoids native commands. The installer checks the WASM hash, installs an explicit `wasmkit` launcher, and writes a stock pkg removal receipt. For an upgrade, run `pkg remove` before installing changed bytes. Check the command itself after installation: stock `pkg` can print `Done` even when a package installer returns a failure.
 

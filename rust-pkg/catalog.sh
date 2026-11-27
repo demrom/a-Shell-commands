@@ -22,6 +22,8 @@ case ${3:-supported} in
     build numbat-cli 1.24.0 numbat
     build sd 1.0.0 sd
     build coreutils 0.13.0 coreutils --no-default-features --features feat_wasm
+    # Outbound TCP needs Wasmtime's wasi:sockets; Tokio's WASI net is behind tokio_unstable.
+    build rustscan 2.4.1 rustscan --runtime wasmtime --rustflags '--cfg tokio_unstable'
     ;;
   ast-grep)
     # Explicit probe: the upstream CLI does not currently compile for WASI.
