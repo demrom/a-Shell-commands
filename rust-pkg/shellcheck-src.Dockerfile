@@ -18,10 +18,12 @@ RUN curl -fLsS --retry 5 'https://codeload.github.com/koalaman/shellcheck/tar.gz
     tar -xzf /tmp/shellcheck.tar.gz --strip-components=1; \
     ./striptests; \
     . /root/.ghc-wasm/env; \
-    wasm32-wasi-cabal build --allow-newer --index-state=2025-08-29T00:00:00Z shellcheck; \
+    wasm32-wasi-cabal build --jobs=1 --ghc-options=-j1 --allow-newer --index-state=2025-08-29T00:00:00Z shellcheck; \
     mkdir /out; \
-    /usr/bin/wasm-opt -o /out/shellcheck.wasm --flatten --rereloop --converge -O3 \
-        dist-newstyle/build/wasm32-wasi/ghc-*/ShellCheck-*/x/shellcheck/build/shellcheck/shellcheck.wasm; \
+    set -- dist-newstyle/build/wasm32-wasi/ghc-*/ShellCheck-*/x/shellcheck/build/shellcheck/shellcheck.wasm; \
+    test "$#" -eq 1; \
+    sha256sum < "$1" > /out/unoptimized-sha256.txt; \
+    /usr/bin/wasm-opt -o /out/shellcheck.wasm --flatten --rereloop --converge -O3 "$1"; \
     wasmtime run /out/shellcheck.wasm --version; \
     cp /apt-packages.txt dist-newstyle/cache/plan.json /out/; \
     sha256sum /out/shellcheck.wasm

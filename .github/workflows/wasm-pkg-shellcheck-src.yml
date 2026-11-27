@@ -53,4 +53,5 @@ jobs:
           printf 'Catalog import SHA-256: %s\n' "$import" | tee -a "$GITHUB_STEP_SUMMARY"
           diff -u "$first/apt-packages.txt" "$second/apt-packages.txt" || true
           diff -u "$first/plan.json" "$second/plan.json" || true
+          diff -u "$first/unoptimized-sha256.txt" "$second/unoptimized-sha256.txt" || true
           cmp "$first/shellcheck.wasm" "$second/shellcheck.wasm"
