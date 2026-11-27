@@ -38,4 +38,4 @@ tar -xzf "$work/wasilibs.tar.gz" -C "$src" --strip-components=1 \
 cp "$tools_dir/shellcheck-source.md" "$src/README.md"
 uv run "$tools_dir/build.py" shellcheck --version "$version" --bin shellcheck \
   --name wasm-shellcheck --source "$catalog" \
-  --prebuilt "$work/shellcheck.wasm" --sha256 "$payload_sha"
+  --prebuilt "$work/shellcheck.wasm" --sha256 "$payload_sha" --engine wasm

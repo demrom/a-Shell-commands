@@ -7,3 +7,5 @@ The catalog's `wasm-shellcheck` is ShellCheck 0.11.0, licensed under GPL-3.0-or-
 - The included Dockerfile names the pinned GHC wasm toolchain setup and the Cabal/Binaryen build commands. See `ShellCheck.cabal` inside the source archive for the Haskell dependencies.
 
 Serve the source directory alongside the payload when serving the catalog. This tooling is a standalone guest, not linked into a-Shell or its native frameworks.
+
+From a ready a-Shell terminal, run `PKG_SERVER=<catalog URL> pkg install wasm-shellcheck`, then `wasm-shellcheck script.sh`. The launcher uses the WebView `wasm` command for file access. Do not call it from the startup `.profile`, before WebView is ready. If switching from a WasmKit launcher, run `pkg remove wasm-shellcheck` before reinstalling.
