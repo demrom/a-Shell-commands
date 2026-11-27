@@ -1,0 +1,64 @@
+name: WASM pkg
+
+on:
+  push:
+    branches:
+      - feature/wasm-pkg-lane
+      - 'ci/wasm-pkg-*'
+    paths:
+      - '.github/workflows/wasm-pkg.yml'
+      - 'rust-pkg/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  catalog:
+    if: github.repository == 'demrom/a-Shell-commands'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
+        with:
+          enable-cache: false
+      - name: Prepare pinned Rust and C toolchains
+        run: |
+          rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
+          sdk="$RUNNER_TEMP/wasi-sdk.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz' -o "$sdk"
+          echo "b761e3a0721dbae9c09a0059e5fdb2bf917d1b4a8a7b430fb3b5aafb0984b2c4  $sdk" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/wasi-sdk"
+          tar -xzf "$sdk" --strip-components=1 -C "$RUNNER_TEMP/wasi-sdk"
+          {
+            echo "CC_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/clang"
+            echo "CXX_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/clang++"
+            echo "AR_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/llvm-ar"
+          } >> "$GITHUB_ENV"
+      - name: Build catalog
+        run: rust-pkg/catalog.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/cargo-build"
+      - name: Inspect and hash payloads
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/catalog"
+          file artifacts/*.wasm
+          sha256sum -- artifacts/*.wasm | tee "$GITHUB_STEP_SUMMARY"
+      - name: Upload pkg catalog
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: wasm-pkg-${{ github.sha }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/catalog
+          if-no-files-found: error
+          retention-days: 14
+      - name: Upload Cargo diagnostics
+        if: failure()
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: cargo-logs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/cargo-build/*/cargo.log
+          retention-days: 14
