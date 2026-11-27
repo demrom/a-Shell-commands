@@ -154,6 +154,15 @@ def build(
                 "The maintained registry patch cannot be applied to a Git source"
             )
         request["patch_sha256"] = hashlib.sha256(patch.read_bytes()).hexdigest()
+    uucore_patch = (
+        patch.with_name("coreutils-uucore-0.13.0.patch")
+        if (crate, version, git) == ("coreutils", "0.13.0", None)
+        else None
+    )
+    if uucore_patch:
+        request["uucore_patch_sha256"] = hashlib.sha256(
+            uucore_patch.read_bytes()
+        ).hexdigest()
     key = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     work = cache / key
     work.mkdir(parents=True, exist_ok=True)
@@ -185,7 +194,11 @@ def build(
             "--root",
             str(work / "install"),
             "--target-dir",
-            str(cache / f"target-{TOOLCHAIN}-{SOURCE_DATE_EPOCH}"),
+            str(
+                work / "target"
+                if uucore_patch
+                else cache / f"target-{TOOLCHAIN}-{SOURCE_DATE_EPOCH}"
+            ),
         ]
         command += (
             ["--git", git, "--rev", version] if git else ["--version", f"={version}"]
@@ -247,6 +260,49 @@ def build(
             "CARGO_PROFILE_RELEASE_DEBUG": "0",
             "CARGO_PROFILE_RELEASE_STRIP": "symbols",
         }
+        if uucore_patch:
+            # uucore discovers translations beside its own registry directory.
+            # Patch Cargo's verified source only in this build's private registry,
+            # keeping Cargo.lock and the shared Cargo home untouched.
+            cargo_home = work / "cargo-home"
+            if not cargo_home.exists():
+                with TemporaryDirectory(dir=work) as temporary:
+                    staging = Path(temporary) / "cargo-home"
+                    run(
+                        [
+                            cargo,
+                            f"+{TOOLCHAIN}",
+                            "info",
+                            "uucore@0.13.0",
+                            "--registry",
+                            "crates-io",
+                        ],
+                        env=environment | {"CARGO_HOME": str(staging)},
+                        stdout=subprocess.DEVNULL,
+                    )
+                    sources = list(
+                        (staging / "registry" / "src").glob("*/uucore-0.13.0")
+                    )
+                    if len(sources) != 1:
+                        raise ValueError(
+                            "Expected one Cargo-verified uucore 0.13.0 source"
+                        )
+                    run(
+                        [
+                            "patch",
+                            "-s",
+                            "-f",
+                            "-F",
+                            "0",
+                            "-p1",
+                            "-d",
+                            str(sources[0]),
+                            "-i",
+                            str(uucore_patch.resolve()),
+                        ]
+                    )
+                    staging.rename(cargo_home)
+            environment["CARGO_HOME"] = str(cargo_home)
         console.print(f"Build {crate} {version} for {TARGET}", markup=False)
         started = time.monotonic()
         log = work / "cargo.log"

@@ -2,7 +2,9 @@
 
 The [WASM pkg workflow](../.github/workflows/wasm-pkg.yml) builds pinned Rust crates and Go modules for WASI Preview 1 on a fresh Linux runner. `catalog.sh` is the batch entry point; `build.py`, ported from a-Shell commit `425fef598`, is the single-package entry point. Cargo uses the published lockfile and pinned Rust toolchain. Go uses the checksum-verified module version, upstream `go.mod` and `go.sum`, and pinned toolchain (`GOOS=wasip1 GOARCH=wasm CGO_ENABLED=0`). The `feat_wasm` feature selects the upstream WASI subset of uutils coreutils; it does not provide every native applet.
 
-The workflow uploads a stock pkg catalog (`list`, `packages/`, `artifacts/`, and `receipts/`) on success. Each receipt records payload size and SHA-256. To verify reproducibility, rerun the same commit and compare the extracted catalogs. Build time and log paths are diagnostics, not catalog content.
+The workflow uploads a stock pkg catalog (`list`, `packages/`, `artifacts/`, and `receipts/`) on success. Each receipt records payload size and SHA-256. To verify reproducibility, download the first catalog before rerunning the same commit, then download the next attempt's catalog. Compare `receipts/rust-coreutils.json` and independently hash the referenced `.wasm` in both catalogs. Build time and log paths are diagnostics, not catalog content.
+
+`uucore` 0.13.0 emits WASI locale match arms in filesystem iteration order, which can reorder compiled locale data between runner filesystems. The `rust-coreutils` build sorts the locale files before embedding them; it retains all translations. The dependency patch is applied in a private Cargo registry so the published lockfile and other packages' Cargo caches are unchanged.
 
 | Package | WASI scope |
 | --- | --- |
