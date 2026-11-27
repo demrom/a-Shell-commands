@@ -33,11 +33,11 @@ source="$work/coreutils-$version"
 tar -xJf "$archive" -C "$work"
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 cc=("$sdk/bin/clang" --target=wasm32-unknown-wasip1 "--sysroot=$sdk/share/wasi-sysroot")
-for stem in process signals fork; do
+for stem in process signals fork accounts; do
   "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -I "$overlay/include" \
     -c "$overlay/$stem.c" -o "$work/$stem.o"
 done
-"$sdk/bin/llvm-ar" rcs "$work/libashell-process.a" "$work/"{process,signals,fork}.o
+"$sdk/bin/llvm-ar" rcs "$work/libashell-process.a" "$work/"{process,signals,fork,accounts}.o
 
 # Configure measures capabilities by linking the same archive as the binaries.
 # Never assert that plain fork works; this overlay supports a pre-exec continuation only.
