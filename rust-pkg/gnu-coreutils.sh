@@ -56,7 +56,11 @@ CC="${cc[*]}" AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" \
 make -j2 -f Makefile -f - ashell-built-sources <<'MAKE'
 ashell-built-sources: $(BUILT_SOURCES)
 MAKE
-make -j2 src/ls src/sort src/env src/timeout
+# Preview 1 has no mount table backend. Only df, du and stat reference
+# this archive member; the selected programs must link without it.
+make -j2 -f - -f Makefile src/ls src/sort src/env src/timeout <<'MAKE'
+override lib_libcoreutils_a_OBJECTS = $(filter-out lib/libcoreutils_a-mountlist.$(OBJEXT),$(am_lib_libcoreutils_a_OBJECTS))
+MAKE
 
 sources="$catalog/sources"
 mkdir -p "$sources"
