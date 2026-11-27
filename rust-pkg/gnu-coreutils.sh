@@ -58,7 +58,8 @@ ashell-built-sources: $(BUILT_SOURCES)
 MAKE
 # Preview 1 has no mount table backend. Only df, du and stat reference
 # this archive member; the selected programs must link without it.
-make -j2 -f - -f Makefile ASHELL_GNULIB_HEADER="$recipe_dir/gnulib-wasi.h" src/ls src/sort src/env src/timeout <<'MAKE'
+# Keep compiling independent objects after a failure so CI reports all portability errors.
+make -k -j2 -f - -f Makefile ASHELL_GNULIB_HEADER="$recipe_dir/gnulib-wasi.h" src/ls src/sort src/env src/timeout <<'MAKE'
 override lib_libcoreutils_a_OBJECTS = $(filter-out lib/libcoreutils_a-mountlist.$(OBJEXT),$(am_lib_libcoreutils_a_OBJECTS))
 lib/libcoreutils_a-opendirat.o lib/libcoreutils_a-fts.o lib/libcoreutils_a-backupfile.o: CPPFLAGS += -include $(ASHELL_GNULIB_HEADER)
 MAKE
