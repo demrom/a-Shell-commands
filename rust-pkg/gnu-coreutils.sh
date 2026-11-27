@@ -20,7 +20,7 @@ case "$overlay_commit" in
   *[!0-9a-f]*) exit 2 ;;
 esac
 test "${#overlay_commit}" = 40
-case "$work:$catalog:$overlay:$sdk:$wasm_opt" in *' '*) printf 'Use absolute working paths without spaces\n' >&2; exit 2 ;; esac
+case "$work:$catalog:$overlay:$sdk:$wasm_opt:$recipe_dir" in *' '*) printf 'Use absolute working paths without spaces\n' >&2; exit 2 ;; esac
 for path in "$work" "$catalog" "$overlay" "$sdk" "$wasm_opt"; do test "${path:0:1}" = /; done
 "$wasm_opt" --version | grep -Eq '^wasm-opt version 133([[:space:]]|$)'
 mkdir -p "$work"
@@ -58,15 +58,16 @@ ashell-built-sources: $(BUILT_SOURCES)
 MAKE
 # Preview 1 has no mount table backend. Only df, du and stat reference
 # this archive member; the selected programs must link without it.
-make -j2 -f - -f Makefile src/ls src/sort src/env src/timeout <<'MAKE'
+make -j2 -f - -f Makefile ASHELL_GNULIB_HEADER="$recipe_dir/gnulib-wasi.h" src/ls src/sort src/env src/timeout <<'MAKE'
 override lib_libcoreutils_a_OBJECTS = $(filter-out lib/libcoreutils_a-mountlist.$(OBJEXT),$(am_lib_libcoreutils_a_OBJECTS))
+lib/libcoreutils_a-opendirat.o lib/libcoreutils_a-fts.o lib/libcoreutils_a-backupfile.o: CPPFLAGS += -include $(ASHELL_GNULIB_HEADER)
 MAKE
 
 sources="$catalog/sources"
 mkdir -p "$sources"
 cp "$archive" "$sources/"
 cp "$source/COPYING" "$sources/COPYING.coreutils"
-cp "$recipe_dir/gnu-coreutils.sh" "$sources/"
+cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/gnulib-wasi.h" "$sources/"
 overlay_repo=$(git -C "$overlay" rev-parse --show-toplevel)
 git -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$sources/ashell-overlay.tar"
 
