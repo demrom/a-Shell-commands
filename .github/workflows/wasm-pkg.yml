@@ -3,15 +3,25 @@ name: WASM pkg
 on:
   push:
     branches:
+      - master
       - feature/wasm-pkg-lane
       - 'ci/wasm-pkg-*'
     paths:
       - '.github/workflows/wasm-pkg.yml'
       - 'rust-pkg/**'
   workflow_dispatch:
+    inputs:
+      probe_ast_grep:
+        description: Probe the unsupported upstream ast-grep CLI instead of building the catalog
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   catalog:
@@ -24,10 +34,13 @@ jobs:
           persist-credentials: false
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e
         with:
+          version: '0.11.21'
           enable-cache: false
-      - name: Prepare pinned Rust and C toolchains
+      - name: Prepare pinned Rust toolchain
+        run: rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
+      - name: Prepare pinned WASI SDK for tree-sitter
+        if: inputs.probe_ast_grep
         run: |
-          rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
           sdk="$RUNNER_TEMP/wasi-sdk.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
             'https://github.com/WebAssembly/wasi-sdk/releases/download/wasi-sdk-34/wasi-sdk-34.0-x86_64-linux.tar.gz' -o "$sdk"
@@ -40,15 +53,26 @@ jobs:
             echo "AR_wasm32_wasip1=$RUNNER_TEMP/wasi-sdk/bin/llvm-ar"
           } >> "$GITHUB_ENV"
       - name: Build catalog
-        run: rust-pkg/catalog.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/cargo-build"
+        id: build
+        env:
+          CATALOG_TARGET: ${{ inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
+        run: rust-pkg/catalog.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/cargo-build" "$CATALOG_TARGET"
       - name: Inspect and hash payloads
-        if: ${{ !cancelled() }}
         run: |
           cd "$RUNNER_TEMP/catalog"
           file artifacts/*.wasm
-          sha256sum -- artifacts/*.wasm | tee "$GITHUB_STEP_SUMMARY"
+          jq -r '"\(.sha256)  artifacts/\(.sha256).wasm"' receipts/*.json | sha256sum --check
+          {
+            printf '| Package | Bytes | SHA-256 |\n| --- | ---: | --- |\n'
+            for receipt in receipts/*.json; do
+              package=$(basename "$receipt" .json)
+              digest=$(jq -r .sha256 "$receipt")
+              bytes=$(wc -c < "artifacts/$digest.wasm")
+              test "$bytes" -eq "$(jq -r .bytes "$receipt")"
+              printf '| %s | %s | %s |\n' "$package" "$bytes" "$digest"
+            done
+          } | tee "$GITHUB_STEP_SUMMARY"
       - name: Upload pkg catalog
-        if: ${{ !cancelled() }}
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: wasm-pkg-${{ github.sha }}-${{ github.run_attempt }}
@@ -56,7 +80,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Upload Cargo diagnostics
-        if: failure()
+        if: failure() && steps.build.outcome == 'failure'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: cargo-logs-${{ github.run_attempt }}
