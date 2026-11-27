@@ -17,11 +17,20 @@ build() {
     --name "rust-$binary" --source "$catalog" --cache "$cache" "$@" || status=1
 }
 
+build_go() {
+  local module=$1 version=$2 binary=$3
+  uv run "$builder" "$module" --go --version "$version" \
+    --name "go-$binary" --source "$catalog" --cache "$cache" || status=1
+}
+
 case ${3:-supported} in
   supported)
     build numbat-cli 1.24.0 numbat
     build sd 1.0.0 sd
     build coreutils 0.13.0 coreutils --no-default-features --features feat_wasm
+    build_go github.com/mikefarah/yq/v4 v4.54.3 yq
+    build_go github.com/wader/fq v0.18.0 fq
+    build_go github.com/betterleaks/betterleaks v1.10.1 betterleaks
     ;;
   ast-grep)
     # Explicit probe: the upstream CLI does not currently compile for WASI.

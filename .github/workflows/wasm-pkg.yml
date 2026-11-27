@@ -5,6 +5,7 @@ on:
     branches:
       - master
       - feature/wasm-pkg-lane
+      - feature/wasm-pkg-go
       - 'ci/wasm-pkg-*'
     paths:
       - '.github/workflows/wasm-pkg.yml'
@@ -36,6 +37,11 @@ jobs:
         with:
           version: '0.11.21'
           enable-cache: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        if: '!inputs.probe_ast_grep'
+        with:
+          go-version-file: rust-pkg/go-toolchain-version
+          cache: false
       - name: Prepare pinned Rust toolchain
         run: rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
       - name: Prepare pinned WASI SDK for tree-sitter
@@ -79,10 +85,12 @@ jobs:
           path: ${{ runner.temp }}/catalog
           if-no-files-found: error
           retention-days: 14
-      - name: Upload Cargo diagnostics
+      - name: Upload build diagnostics
         if: failure() && steps.build.outcome == 'failure'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
-          name: cargo-logs-${{ github.run_attempt }}
-          path: ${{ runner.temp }}/cargo-build/*/cargo.log
+          name: build-logs-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/cargo-build/*/cargo.log
+            ${{ runner.temp }}/cargo-build/go/*/go.log
           retention-days: 14

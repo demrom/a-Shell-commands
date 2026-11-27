@@ -3,7 +3,7 @@
 # requires-python = ">=3.12"
 # dependencies = ["typer>=0.16,<1", "rich>=14,<15"]
 # ///
-"""Build a pinned Rust CLI and publish a private a-Shell pkg source."""
+"""Build a pinned Rust or Go CLI and publish a private a-Shell pkg source."""
 
 import hashlib
 import json
@@ -14,6 +14,7 @@ import shutil
 import subprocess
 import time
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Annotated
 from urllib.parse import urlsplit
 
@@ -24,6 +25,7 @@ app = typer.Typer(add_completion=False)
 console = Console(stderr=True)
 TARGET = "wasm32-wasip1"
 TOOLCHAIN = Path(__file__).with_name("rust-toolchain-version").read_text().strip()
+GO_TOOLCHAIN = Path(__file__).with_name("go-toolchain-version").read_text().strip()
 # rust-embed otherwise embeds runner-local extraction times in Numbat's modules.
 SOURCE_DATE_EPOCH = "0"
 
@@ -273,6 +275,131 @@ def build(
             "log": str(log),
         }
         write_changed(receipt_path, (json.dumps(receipt, indent=2) + "\n").encode())
+    return publish(name, source, server, artifact, receipt)
+
+
+def go_source(pin: str, work: Path, environment: dict, output) -> dict:
+    download = subprocess.run(
+        ["go", "mod", "download", "-json", pin],
+        cwd=work,
+        env=environment,
+        stdout=subprocess.PIPE,
+        stderr=output,
+        text=True,
+        check=False,
+    )
+    metadata = json.loads(download.stdout or "{}")
+    if download.returncode:
+        if metadata.get("Error"):
+            output.write(metadata["Error"] + "\n")
+        download.check_returncode()
+    return metadata
+
+
+def build_go(
+    module: str, version: str, name: str, source: Path, cache: Path, server: str | None
+) -> dict:
+    environment = os.environ | {
+        "GOOS": "wasip1",
+        "GOARCH": "wasm",
+        "CGO_ENABLED": "0",
+        "GOFLAGS": "",
+        "GOENV": "off",
+        "GOTOOLCHAIN": "local",
+        "GOWORK": "off",
+        "SOURCE_DATE_EPOCH": SOURCE_DATE_EPOCH,
+    }
+    installed = run(
+        ["go", "env", "GOVERSION"], env=environment, capture_output=True, text=True
+    ).stdout.strip()
+    if installed != f"go{GO_TOOLCHAIN}":
+        raise ValueError(f"Expected Go {GO_TOOLCHAIN}; found {installed}")
+    # Module download authenticates public versions with the Go checksum database.
+    work = cache / "go" / name
+    work.mkdir(parents=True, exist_ok=True)
+    log = work / "go.log"
+    artifact = work / f"{name}.wasm"
+    console.print(f"Build {module} {version} for wasip1/wasm", markup=False)
+    started = time.monotonic()
+    patch_details = {}
+    try:
+        with log.open("w") as output, TemporaryDirectory(dir=work) as scratch:
+            pin = f"{module}@{version}"
+            metadata = go_source(pin, work, environment, output)
+            build_dir = Path(metadata["Dir"])
+            if module == "github.com/wader/fq" and version == "v0.18.0":
+                # Go does not allow overlays under GOMODCACHE. Patch copies of the verified zips instead.
+                dependency = "github.com/ergochat/readline@v0.1.3"
+                readline = go_source(dependency, work, environment, output)
+                patch = (
+                    Path(__file__).parent / "patches" / f"fq-{version}-utils_wasip1.go"
+                )
+                shutil.unpack_archive(metadata["Zip"], scratch)
+                shutil.unpack_archive(readline["Zip"], scratch)
+                build_dir = Path(scratch) / pin
+                readline_dir = build_dir / ".wasi-readline"
+                (Path(scratch) / dependency).rename(readline_dir)
+                shutil.copyfile(
+                    patch, readline_dir / "internal/platform/utils_wasip1.go"
+                )
+                run(
+                    ["go", "mod", "edit", f"-replace={dependency}=./.wasi-readline"],
+                    cwd=build_dir,
+                    env=environment,
+                    stdout=output,
+                    stderr=subprocess.STDOUT,
+                )
+                patch_details = {
+                    "patched_dependency": dependency,
+                    "patch_sha256": hashlib.sha256(patch.read_bytes()).hexdigest(),
+                }
+            run(
+                [
+                    "go",
+                    "build",
+                    "-mod=readonly",
+                    "-trimpath",
+                    "-buildvcs=false",
+                    "-ldflags=-s -w",
+                    "-o",
+                    str(artifact),
+                    ".",
+                ],
+                cwd=build_dir,
+                env=environment,
+                stdout=output,
+                stderr=subprocess.STDOUT,
+            )
+    except subprocess.CalledProcessError as error:
+        console.print(
+            "\n".join(log.read_text(errors="replace").splitlines()[-35:]), markup=False
+        )
+        raise ValueError(
+            f"Go failed ({error.returncode}); no package published. Full log: {log}"
+        ) from None
+    data = artifact.read_bytes()
+    if data[:8] != b"\0asm\x01\0\0\0":
+        raise ValueError("Expected a core WebAssembly module; no package published")
+    receipt = {
+        "module": module,
+        "version": version,
+        "module_sum": metadata["Sum"],
+        **patch_details,
+        "name": name,
+        "target": "wasip1/wasm",
+        "toolchain": GO_TOOLCHAIN,
+        "source_date_epoch": SOURCE_DATE_EPOCH,
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "bytes": len(data),
+        "build_seconds": round(time.monotonic() - started, 3),
+        "log": str(log),
+    }
+    return publish(name, source, server, artifact, receipt)
+
+
+def publish(
+    name: str, source: Path, server: str | None, artifact: Path, receipt: dict
+) -> dict:
     digest = receipt["sha256"]
     write_changed(source / "artifacts" / f"{digest}.wasm", artifact.read_bytes())
     write_changed(source / "packages" / name, installer(name, digest, server).encode())
@@ -299,11 +426,15 @@ def build(
 
 @app.command()
 def main(
-    crate: str,
+    project: Annotated[
+        str, typer.Argument(help="Rust crate or public Go module path.")
+    ],
     version: str = typer.Option(
-        ..., help="Exact crate version, or full git commit SHA with --git."
+        ..., help="Exact crate/module version, or full git commit SHA with --git."
     ),
-    binary: str = typer.Option(..., "--bin", help="Upstream binary target."),
+    binary: str | None = typer.Option(
+        None, "--bin", help="Upstream Rust binary target."
+    ),
     name: str = typer.Option(
         ..., help="Private pkg name; use a prefix to avoid native commands."
     ),
@@ -320,6 +451,7 @@ def main(
     git: str | None = typer.Option(None, help="Public HTTPS Git repository."),
     features: str | None = None,
     no_default_features: bool = False,
+    go: bool = typer.Option(False, help="Build the root command of a Go module."),
 ):
     """Build a files/stdio CLI for WasmKit; print a JSON receipt and pkg commands.
 
@@ -327,8 +459,13 @@ def main(
     additional runtime capabilities. Compilation alone does not qualify them.
     """
     try:
-        for label, value in (("crate", crate), ("binary", binary), ("name", name)):
-            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", value):
+        identifiers = (
+            [("name", name)]
+            if go
+            else [("crate", project), ("binary", binary), ("name", name)]
+        )
+        for label, value in identifiers:
+            if not value or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]*", value):
                 raise ValueError(
                     f"Invalid {label}: use letters, digits, underscores and hyphens"
                 )
@@ -350,22 +487,34 @@ def main(
             raise ValueError(
                 "Git sources require a full 40-character commit SHA in --version"
             )
-        if not git and not re.fullmatch(
-            r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version
-        ):
-            raise ValueError("Use an exact crate version, for example 0.16.0")
-        receipt = build(
-            crate,
-            version,
-            binary,
-            name,
-            git,
-            source.resolve(),
-            (cache or Path.home() / ".cache" / "a-shell-rust-pkg").resolve(),
-            server.rstrip("/") if server else None,
-            features,
-            no_default_features,
-        )
+        source = source.resolve()
+        cache = (cache or Path.home() / ".cache" / "a-shell-rust-pkg").resolve()
+        server = server.rstrip("/") if server else None
+        if go:
+            if git or binary or features or no_default_features:
+                raise ValueError("Cargo options are not supported with --go")
+            if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", project):
+                raise ValueError("Use a public Go module path")
+            if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", version):
+                raise ValueError("Use an exact Go module version, for example v4.54.3")
+            receipt = build_go(project, version, name, source, cache, server)
+        else:
+            if not git and not re.fullmatch(
+                r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version
+            ):
+                raise ValueError("Use an exact crate version, for example 0.16.0")
+            receipt = build(
+                project,
+                version,
+                binary,
+                name,
+                git,
+                source,
+                cache,
+                server,
+                features,
+                no_default_features,
+            )
         print(json.dumps(receipt, indent=2))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         console.print(f"Error: {error}", markup=False)
