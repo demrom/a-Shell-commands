@@ -273,6 +273,43 @@ def build(
             "log": str(log),
         }
         write_changed(receipt_path, (json.dumps(receipt, indent=2) + "\n").encode())
+    return publish(name, source, server, artifact, receipt)
+
+
+def publish_prebuilt(
+    artifact: Path,
+    expected: str,
+    project: str,
+    version: str,
+    name: str,
+    source: Path,
+    server: str | None,
+) -> dict:
+    data = artifact.read_bytes()
+    digest = hashlib.sha256(data).hexdigest()
+    if digest != expected:
+        raise ValueError(f"Prebuilt artifact SHA-256 mismatch: {digest}")
+    if data[:8] != b"\0asm\x01\0\0\0":
+        raise ValueError("Expected a core WebAssembly module; no package published")
+    return publish(
+        name,
+        source,
+        server,
+        artifact,
+        {
+            "project": project,
+            "version": version,
+            "name": name,
+            "prebuilt": True,
+            "sha256": digest,
+            "bytes": len(data),
+        },
+    )
+
+
+def publish(
+    name: str, source: Path, server: str | None, artifact: Path, receipt: dict
+) -> dict:
     digest = receipt["sha256"]
     write_changed(source / "artifacts" / f"{digest}.wasm", artifact.read_bytes())
     write_changed(source / "packages" / name, installer(name, digest, server).encode())
@@ -320,8 +357,14 @@ def main(
     git: str | None = typer.Option(None, help="Public HTTPS Git repository."),
     features: str | None = None,
     no_default_features: bool = False,
+    prebuilt: Annotated[
+        Path | None, typer.Option(help="Audited core WASM payload.")
+    ] = None,
+    sha256: Annotated[
+        str | None, typer.Option(help="Required pinned prebuilt SHA-256.")
+    ] = None,
 ):
-    """Build a files/stdio CLI for WasmKit; print a JSON receipt and pkg commands.
+    """Build or import a files/stdio CLI for WasmKit and print a JSON receipt.
 
     Network, process-spawning and thread-using programs need a native port or
     additional runtime capabilities. Compilation alone does not qualify them.
@@ -354,6 +397,18 @@ def main(
             r"[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.-]+)?", version
         ):
             raise ValueError("Use an exact crate version, for example 0.16.0")
+        if prebuilt is not None:
+            if git or cache or features or no_default_features:
+                raise ValueError("Build options cannot be used with --prebuilt")
+            if not sha256 or not re.fullmatch(r"[a-f0-9]{64}", sha256):
+                raise ValueError("--prebuilt requires an exact lowercase --sha256")
+            receipt = publish_prebuilt(
+                prebuilt, sha256, crate, version, name, source.resolve(), server
+            )
+            print(json.dumps(receipt, indent=2))
+            return
+        if sha256 is not None:
+            raise ValueError("--sha256 requires --prebuilt")
         receipt = build(
             crate,
             version,

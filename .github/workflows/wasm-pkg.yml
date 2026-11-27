@@ -4,7 +4,7 @@ on:
   push:
     branches:
       - master
-      - feature/wasm-pkg-lane
+      - 'feature/wasm-pkg-*'
       - 'ci/wasm-pkg-*'
     paths:
       - '.github/workflows/wasm-pkg.yml'
@@ -57,6 +57,16 @@ jobs:
         env:
           CATALOG_TARGET: ${{ inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
         run: rust-pkg/catalog.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/cargo-build" "$CATALOG_TARGET"
+      - name: Import pinned ShellCheck WASI package
+        if: '!inputs.probe_ast_grep'
+        run: |
+          archive="$RUNNER_TEMP/wabt.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 \
+            'https://github.com/WebAssembly/wabt/releases/download/1.0.39/wabt-1.0.39-linux-x64.tar.gz' -o "$archive"
+          echo "1df1254b6639f5f1f89665907ee8cd0cd30114f40483515e583cccb86240840f  $archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP"
+          export PATH="$RUNNER_TEMP/wabt-1.0.39/bin:$PATH"
+          bash rust-pkg/shellcheck.sh "$RUNNER_TEMP/catalog"
       - name: Inspect and hash payloads
         run: |
           cd "$RUNNER_TEMP/catalog"
