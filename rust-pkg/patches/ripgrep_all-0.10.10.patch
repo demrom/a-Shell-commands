@@ -76,7 +76,7 @@
  [dependencies.tokio-stream]
  version = "0.1.14"
  features = [
-@@ -190,17 +155,28 @@
+@@ -190,17 +155,31 @@
      "tokio-util",
  ]
  
@@ -105,6 +105,9 @@
 +[target.'cfg(target_os = "wasi")'.dependencies]
 +async-compression = { version = "0.4.0", features = ["tokio", "gzip", "bzip2", "zstd"] }
 +async_zip = { version = "0.0.12", features = ["deflate", "bzip2", "zstd"] }
++percent-encoding = "=2.3.2"
++quick-xml = "=0.39.4"
++zip = { version = "=2.4.2", default-features = false, features = ["deflate-flate2", "flate2"] }
 +tar = { version = "=0.4.44", default-features = false }
 +tokio = { version = "1.28.1", features = ["rt", "sync", "macros", "io-util"] }
 +tokio-util = { version = "0.7.8", features = ["io"] }
@@ -114,7 +117,129 @@
  
 --- a/Cargo.lock
 +++ b/Cargo.lock
-@@ -1472,6 +1472,7 @@
+@@ -143,6 +143,15 @@
+ ]
+ 
+ [[package]]
++name = "arbitrary"
++version = "1.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
++dependencies = [
++ "derive_arbitrary",
++]
++
++[[package]]
+ name = "astral-tokio-tar"
+ version = "0.5.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -250,7 +259,7 @@
+  "crc32fast",
+  "log",
+  "pin-project",
+- "thiserror",
++ "thiserror 1.0.69",
+  "tokio",
+ ]
+ 
+@@ -477,9 +486,9 @@
+ 
+ [[package]]
+ name = "crc32fast"
+-version = "1.4.2"
++version = "1.5.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+-checksum = "a97769d94ddab943e4510d138150169a2758b5ef3eb191a9ee688de3e23ef7b3"
++checksum = "fd9ae8fcb3ea71b0b26338b4ffb13006bb175de8fd07921089a906ce7e5e6945"
+ dependencies = [
+  "cfg-if",
+ ]
+@@ -563,6 +572,17 @@
+ checksum = "da692b8d1080ea3045efaab14434d40468c3d8657e42abddfffca87b428f4c1b"
+ 
+ [[package]]
++name = "derive_arbitrary"
++version = "1.5.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1b034bd7d5f032402a2479444dcc6f74e36a03f31854d41680fb240ef682a1ac"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
+ name = "derive_more"
+ version = "0.99.19"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -603,6 +623,17 @@
+ ]
+ 
+ [[package]]
++name = "displaydoc"
++version = "0.2.7"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c6232dd377dcc64799954cbd3a9bb882e9cdc1308ccd87b1c098f1fb2eaf82a8"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
+ name = "dyn-clonable"
+ version = "0.9.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1259,6 +1290,12 @@
+ checksum = "df94ce210e5bc13cb6651479fa48d14f601d9858cfe0467f43ae157023b938d3"
+ 
+ [[package]]
++name = "percent-encoding"
++version = "2.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
++
++[[package]]
+ name = "petgraph"
+ version = "0.6.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1366,6 +1403,15 @@
+ ]
+ 
+ [[package]]
++name = "quick-xml"
++version = "0.39.4"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cdcc8dd4e2f670d309a5f0e83fe36dfdc05af317008fea29144da1a2ac858e5e"
++dependencies = [
++ "memchr",
++]
++
++[[package]]
+ name = "quote"
+ version = "1.0.38"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1397,7 +1443,7 @@
+ dependencies = [
+  "getrandom 0.2.15",
+  "libredox",
+- "thiserror",
++ "thiserror 1.0.69",
+ ]
+ 
+ [[package]]
+@@ -1463,8 +1509,10 @@
+  "open",
+  "paste",
+  "path-clean",
++ "percent-encoding",
+  "pretty-bytes",
+  "pretty_assertions",
++ "quick-xml",
+  "regex",
+  "rusqlite",
+  "schemars",
+@@ -1472,6 +1520,7 @@
   "serde_json",
   "size_format",
   "structopt",
@@ -122,10 +247,29 @@
   "tempfile",
   "tokio",
   "tokio-rusqlite",
-@@ -1730,6 +1731,16 @@
+@@ -1479,6 +1528,7 @@
+  "tokio-test",
+  "tokio-util",
+  "tree_magic_mini",
++ "zip",
  ]
  
  [[package]]
+@@ -1730,6 +1780,27 @@
+ ]
+ 
+ [[package]]
++name = "syn"
++version = "3.0.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "unicode-ident",
++]
++
++[[package]]
 +name = "tar"
 +version = "0.4.44"
 +source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -138,6 +282,65 @@
 +[[package]]
  name = "tempfile"
  version = "3.17.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -1777,7 +1848,16 @@
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b6aaf5339b578ea85b50e080feb250a3e8ae8cfcdff9a461c9ec2904bc923f52"
+ dependencies = [
+- "thiserror-impl",
++ "thiserror-impl 1.0.69",
++]
++
++[[package]]
++name = "thiserror"
++version = "2.0.21"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "09e52cb86a36cede5cb101bf8908837b3e4c6e5e59fe7fd85c23fb56200d189e"
++dependencies = [
++ "thiserror-impl 2.0.21",
+ ]
+ 
+ [[package]]
+@@ -1792,6 +1872,17 @@
+ ]
+ 
+ [[package]]
++name = "thiserror-impl"
++version = "2.0.21"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fe5197923287db20a58125f0bc85c062f7f2c892de97b18c356f9efb14b28524"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 3.0.10",
++]
++
++[[package]]
+ name = "tokio"
+ version = "1.43.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+@@ -2191,6 +2282,22 @@
+ ]
+ 
+ [[package]]
++name = "zip"
++version = "2.4.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "fabe6324e908f85a1c52063ce7aa26b68dcb7eb6dbc83a2d148403c9bc3eba50"
++dependencies = [
++ "arbitrary",
++ "crc32fast",
++ "crossbeam-utils",
++ "displaydoc",
++ "flate2",
++ "indexmap 2.7.1",
++ "memchr",
++ "thiserror 2.0.21",
++]
++
++[[package]]
+ name = "zstd"
+ version = "0.11.2+zstd.1.5.2"
  source = "registry+https://github.com/rust-lang/crates.io-index"
 --- a/src/lib.rs
 +++ b/src/lib.rs
@@ -239,15 +442,25 @@
                          &adapter.metadata().name
 --- a/src/adapters.rs
 +++ b/src/adapters.rs
-@@ -4,6 +4,7 @@
+@@ -2,8 +2,11 @@
+ pub mod decompress;
+ pub mod ffmpeg;
  pub mod mbox;
++#[cfg(target_os = "wasi")]
++mod office;
  pub mod postproc;
  use std::sync::Arc;
 +#[cfg(not(target_os = "wasi"))]
  pub mod sqlite;
  pub mod tar;
  pub mod writing;
-@@ -125,6 +126,7 @@
+@@ -121,10 +124,13 @@
+     let internal_adapters: Vec<Arc<dyn FileAdapter>> = vec![
+         Arc::new(PostprocPageBreaks::default()),
+         Arc::new(ffmpeg::FFmpegAdapter::new()),
++        #[cfg(target_os = "wasi")]
++        Arc::new(office::OfficeAdapter::new()),
+         Arc::new(zip::ZipAdapter::new()),
          Arc::new(decompress::DecompressAdapter::new()),
          Arc::new(mbox::MboxAdapter::new()),
          Arc::new(tar::TarAdapter::new()),
@@ -385,7 +598,18 @@
  use tokio::process::Command;
  
  use tokio_util::io::StreamReader;
-@@ -160,7 +163,8 @@
+@@ -117,7 +120,10 @@
+             name: "pandoc".to_string(),
+             description: "Uses pandoc to convert binary/unreadable text documents to plain markdown-like text".to_string(),
+             version: 3,
++            #[cfg(not(target_os = "wasi"))]
+             extensions: strs(&["epub", "odt", "docx", "fb2", "ipynb", "html", "htm"]),
++            #[cfg(target_os = "wasi")]
++            extensions: strs(&["odt", "fb2", "ipynb", "html", "htm"]),
+             binary: "pandoc".to_string(),
+             mimetypes: None,
+             // simpler markdown (with more information loss but plainer text)
+@@ -160,7 +166,8 @@
      }
  }
  
@@ -395,7 +619,7 @@
      let s = stream! {
          let res = child.wait().await?;
          if res.success() {
-@@ -172,6 +176,7 @@
+@@ -172,6 +179,7 @@
      StreamReader::new(s)
  }
  
@@ -403,7 +627,7 @@
  pub fn pipe_output(
      _line_prefix: &str,
      mut cmd: Command,
-@@ -224,6 +229,7 @@
+@@ -224,6 +232,7 @@
      })
  }
  impl CustomSpawningFileAdapter {
@@ -411,7 +635,7 @@
      fn command(
          &self,
          filepath_hint: &std::path::Path,
-@@ -256,12 +262,63 @@
+@@ -256,12 +265,63 @@
              ..
          } = ai;
  
@@ -1034,4 +1258,227 @@
 +    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
 +        self.output.read(buf)
 +    }
++}
+--- /dev/null
++++ b/src/adapters/office.rs
+@@ -0,0 +1,220 @@
++//! Search document text without starting a second WASM runtime in an iOS worker.
++use super::*;
++use crate::{
++    adapted_iter::one_file,
++    wasi::{Blocking, SCRATCH_ROOT, spool},
++};
++use ::zip::ZipArchive;
++use quick_xml::{
++    Reader,
++    events::{BytesStart, Event},
++};
++use std::{
++    io::{BufRead, BufReader, BufWriter, Seek, Write},
++    path::Path,
++};
++
++pub struct OfficeAdapter(AdapterMeta);
++
++impl OfficeAdapter {
++    pub fn new() -> Self {
++        Self(AdapterMeta {
++            name: "office".into(),
++            version: 1,
++            description: "Extracts DOCX body and EPUB reading-order text".into(),
++            recurses: false,
++            fast_matchers: ["docx", "epub"]
++                .map(|s| FastFileMatcher::FileExtension(s.into()))
++                .into(),
++            slow_matchers: None,
++            keep_fast_matchers_if_accurate: false,
++            disabled_by_default: false,
++        })
++    }
++}
++
++impl GetMetadata for OfficeAdapter {
++    fn metadata(&self) -> &AdapterMeta {
++        &self.0
++    }
++}
++
++#[async_trait]
++impl FileAdapter for OfficeAdapter {
++    async fn adapt(&self, mut a: AdaptInfo, _: &FileMatcher) -> Result<AdaptedFilesIterBox> {
++        let input = spool(a.inp).await?;
++        let mut zip = ZipArchive::new(input.as_file())?;
++        let mut output = tempfile::tempfile_in(SCRATCH_ROOT)?;
++        {
++            let mut out = BufWriter::new(&mut output);
++            if a.filepath_hint
++                .extension()
++                .is_some_and(|ext| ext.eq_ignore_ascii_case("docx"))
++            {
++                extract(
++                    BufReader::new(zip.by_name("word/document.xml")?),
++                    &mut out,
++                    true,
++                )?;
++            } else {
++                for name in epub_spine(&mut zip)? {
++                    extract(BufReader::new(zip.by_name(&name)?), &mut out, false)
++                        .with_context(|| format!("extracting EPUB chapter {name}"))?;
++                    writeln!(out)?;
++                }
++            }
++            out.flush()?;
++        }
++        output.rewind()?;
++        a.inp = Box::pin(Blocking(output));
++        a.filepath_hint.set_extension("txt");
++        a.is_real_file = false;
++        a.archive_recursion_depth += 1;
++        Ok(one_file(a))
++    }
++}
++
++fn attr<R: BufRead>(xml: &Reader<R>, e: &BytesStart, name: &str) -> Result<String> {
++    Ok(e.try_get_attribute(name)?
++        .with_context(|| format!("missing XML attribute {name}"))?
++        .decode_and_unescape_value(xml.decoder())?
++        .into_owned())
++}
++
++fn epub_spine<R: std::io::Read + Seek>(zip: &mut ZipArchive<R>) -> Result<Vec<String>> {
++    let package = {
++        let mut xml = Reader::from_reader(BufReader::new(zip.by_name("META-INF/container.xml")?));
++        let mut buf = Vec::new();
++        loop {
++            match xml.read_event_into(&mut buf)? {
++                Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == b"rootfile" => {
++                    break attr(&xml, &e, "full-path")?;
++                }
++                Event::Eof => anyhow::bail!("EPUB container has no rootfile"),
++                _ => {}
++            }
++            buf.clear();
++        }
++    };
++    let mut xml = Reader::from_reader(BufReader::new(zip.by_name(&package)?));
++    let mut buf = Vec::new();
++    let mut manifest = HashMap::new();
++    let mut spine = Vec::new();
++    loop {
++        match xml.read_event_into(&mut buf)? {
++            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == b"item" => {
++                manifest.insert(
++                    attr(&xml, &e, "id")?,
++                    (attr(&xml, &e, "href")?, attr(&xml, &e, "media-type")?),
++                );
++            }
++            Event::Start(e) | Event::Empty(e) if e.local_name().as_ref() == b"itemref" => {
++                spine.push(attr(&xml, &e, "idref")?);
++            }
++            Event::Eof => break,
++            _ => {}
++        }
++        buf.clear();
++    }
++    spine
++        .into_iter()
++        .filter_map(|id| match manifest.get(&id) {
++            Some((href, kind)) if kind == "application/xhtml+xml" => {
++                Some(chapter_path(&package, href))
++            }
++            Some(_) => None,
++            None => Some(Err(format_err!(
++                "EPUB spine item {id} is absent from manifest"
++            ))),
++        })
++        .collect()
++}
++
++fn chapter_path(package: &str, href: &str) -> Result<String> {
++    // These are names inside the archive, never host filesystem paths.
++    let href = href.split(['#', '?']).next().unwrap_or_default();
++    let href = percent_encoding::percent_decode_str(href).decode_utf8()?;
++    anyhow::ensure!(
++        !href.starts_with('/') && !href.contains([':', '\\']),
++        "non-local EPUB href"
++    );
++    let base = Path::new(package)
++        .parent()
++        .and_then(Path::to_str)
++        .unwrap_or_default();
++    let mut parts: Vec<_> = base.split('/').filter(|s| !s.is_empty()).collect();
++    for part in href.split('/') {
++        match part {
++            "" | "." => {}
++            ".." => anyhow::ensure!(parts.pop().is_some(), "EPUB href escapes archive root"),
++            _ => parts.push(part),
++        }
++    }
++    Ok(parts.join("/"))
++}
++
++fn extract(input: impl BufRead, out: &mut impl Write, docx: bool) -> Result<()> {
++    let mut xml = Reader::from_reader(input);
++    let mut buf = Vec::new();
++    let mut depth = 0usize;
++    let (mut visible, mut hidden) = (None, None);
++    loop {
++        match xml.read_event_into(&mut buf)? {
++            Event::Start(e) => {
++                depth += 1;
++                match (docx, e.local_name().as_ref()) {
++                    (true, b"t") | (false, b"body") if visible.is_none() => visible = Some(depth),
++                    (false, b"script" | b"style") if hidden.is_none() => hidden = Some(depth),
++                    _ => {}
++                }
++            }
++            Event::End(e) => {
++                if visible == Some(depth) {
++                    visible = None;
++                }
++                if hidden == Some(depth) {
++                    hidden = None;
++                }
++                depth = depth.checked_sub(1).context("unmatched XML end element")?;
++                match (docx, e.local_name().as_ref()) {
++                    (true, b"p") => writeln!(out)?,
++                    (
++                        false,
++                        b"p" | b"div" | b"li" | b"tr" | b"h1" | b"h2" | b"h3" | b"h4" | b"h5"
++                        | b"h6" | b"blockquote" | b"pre",
++                    ) if visible.is_some() && hidden.is_none() => writeln!(out)?,
++                    _ => {}
++                }
++            }
++            Event::Empty(e) => match (docx, e.local_name().as_ref()) {
++                (true, b"tab") => write!(out, "\t")?,
++                (true, b"br" | b"cr") | (false, b"br") => writeln!(out)?,
++                _ => {}
++            },
++            Event::Text(e) if visible.is_some() && hidden.is_none() => {
++                out.write_all(e.xml_content()?.as_bytes())?
++            }
++            Event::CData(e) if visible.is_some() && hidden.is_none() => {
++                out.write_all(e.decode()?.as_bytes())?
++            }
++            Event::GeneralRef(e) if visible.is_some() && hidden.is_none() => {
++                if let Some(c) = e.resolve_char_ref()? {
++                    write!(out, "{c}")?;
++                } else {
++                    let name = e.decode()?;
++                    if let Some(value) = quick_xml::escape::resolve_predefined_entity(&name) {
++                        write!(out, "{value}")?;
++                    } else {
++                        // Never load external DTDs or expand custom entities.
++                        write!(out, "&{name};")?;
++                    }
++                }
++            }
++            Event::Eof => break,
++            _ => {}
++        }
++        buf.clear();
++    }
++    anyhow::ensure!(depth == 0, "unclosed document XML element");
++    Ok(())
 +}
