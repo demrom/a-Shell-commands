@@ -56,10 +56,18 @@ gl_cv_func_posix_spawnp_secure_exec=yes \
   "$source/configure" --host=wasm32-unknown-wasi --build="$("$source/build-aux/config.guess")" \
   --disable-nls --disable-threads --disable-acl --disable-xattr --disable-libcap --without-selinux \
   --without-libgmp
-# Named targets do not automatically generate Automake's BUILT_SOURCES.
+# Finish Automake's generated sources before compiling the compatibility TU
+# or any named utility target. A named make target does not do this itself.
 make -j2 -f Makefile -f - ashell-built-sources <<'MAKE'
+.PHONY: ashell-built-sources
 ashell-built-sources: $(BUILT_SOURCES)
 MAKE
+for header in dirent.h langinfo.h locale.h signal.h spawn.h sys/wait.h unistd.h; do
+  if ! test -s "lib/$header"; then
+    printf 'Missing generated Gnulib header before selective build: %s\n' "$header" >&2
+    exit 1
+  fi
+done
 "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror "${cppflags[@]}" -I "$PWD/lib" -I "$source/lib" \
   -c "$recipe_dir/gnulib-wasi.c" -o "$work/gnulib-wasi.o"
 # Only archive members outside the four targets' link closure are omitted.
