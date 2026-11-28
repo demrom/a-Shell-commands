@@ -19,6 +19,10 @@ on:
         description: Collect stock ripgrep-all WASI build diagnostics instead of publishing a catalog
         type: boolean
         default: false
+      build_rga_rg:
+        description: Build the ripgrep dependency with a-Shell worker preprocessing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -59,7 +63,7 @@ jobs:
       - name: Build catalog
         id: build
         env:
-          CATALOG_TARGET: ${{ inputs.probe_rga && 'rga' || inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
+          CATALOG_TARGET: ${{ inputs.probe_rga && 'rga' || inputs.build_rga_rg && 'rga-rg' || inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
         run: rust-pkg/catalog.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/cargo-build" "$CATALOG_TARGET"
       - name: Inspect and hash payloads
         if: '!inputs.probe_rga'

@@ -1,0 +1,57 @@
+--- a/crates/core/search.rs
++++ b/crates/core/search.rs
+@@ -97,7 +97,11 @@
+         cmd: Option<std::path::PathBuf>,
+     ) -> anyhow::Result<&mut SearchWorkerBuilder> {
+         if let Some(ref prog) = cmd {
++            #[cfg(not(target_os = "wasi"))]
+             let bin = grep::cli::resolve_binary(prog)?;
++            // a-Shell's worker broker resolves registered commands and pkg launchers.
++            #[cfg(target_os = "wasi")]
++            let bin = prog.to_owned();
+             self.config.preprocessor = Some(bin);
+         } else {
+             self.config.preprocessor = None;
+@@ -293,6 +297,7 @@
+ 
+     /// Search the given file path by first asking the preprocessor for the
+     /// data to search instead of opening the path directly.
++    #[cfg(not(target_os = "wasi"))]
+     fn search_preprocessor(
+         &mut self,
+         path: &Path,
+@@ -324,6 +329,19 @@
+         Ok(search_result)
+     }
+ 
++    #[cfg(target_os = "wasi")]
++    fn search_preprocessor(&mut self, path: &Path) -> io::Result<SearchResult> {
++        use std::os::fd::AsFd;
++        mod process {
++            include!(env!("ASHELL_WASI_PROCESS_RS"));
++        }
++
++        let program = process::utf8(self.config.preprocessor.as_ref().unwrap().as_os_str())?;
++        let input = std::fs::File::open(path)?;
++        let mut output = process::capture(program, &[process::utf8(path.as_os_str())?], Some(input.as_fd()))?;
++        self.search_reader(path, &mut output)
++    }
++
+     /// Attempt to decompress the data at the given file path and search the
+     /// result. If the given file path isn't recognized as a compressed file,
+     /// then search it without doing any decompression.
+--- a/crates/core/flags/hiargs.rs
++++ b/crates/core/flags/hiargs.rs
+@@ -164,6 +164,12 @@
+         };
+         let path_terminator = if low.null { Some(b'\x00') } else { None };
+         let quit_after_match = stats.is_none() && low.quiet;
++        #[cfg(target_os = "wasi")]
++        let threads = match low.threads {
++            None | Some(1) => 1,
++            _ => anyhow::bail!("WASI ripgrep supports one search thread"),
++        };
++        #[cfg(not(target_os = "wasi"))]
+         let threads = if low.sort.is_some() || paths.is_one_file {
+             1
+         } else if let Some(threads) = low.threads {
