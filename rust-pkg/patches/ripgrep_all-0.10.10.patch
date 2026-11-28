@@ -1,0 +1,1037 @@
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -55,27 +55,12 @@
+ version = "1.0.71"
+ features = ["backtrace"]
+ 
+-[dependencies.astral-tokio-tar]
+-version = "0.5.6"
+-
+-[dependencies.async-compression]
+-version = "0.4.0"
+-features = [
+-    "all",
+-    "all-algorithms",
+-    "tokio",
+-]
+-
+ [dependencies.async-stream]
+ version = "0.3.5"
+ 
+ [dependencies.async-trait]
+ version = "0.1.68"
+ 
+-[dependencies.async_zip]
+-version = "0.0.12"
+-features = ["full"]
+-
+ [dependencies.bincode]
+ version = "1.3.3"
+ 
+@@ -95,9 +80,6 @@
+ [dependencies.derive_more]
+ version = "0.99.17"
+ 
+-[dependencies.directories-next]
+-version = "2.0.0"
+-
+ [dependencies.dyn-clonable]
+ version = "0.9.0"
+ 
+@@ -134,9 +116,6 @@
+ [dependencies.mime2ext]
+ version = "0.1.52"
+ 
+-[dependencies.open]
+-version = "5"
+-
+ [dependencies.paste]
+ version = "1.0.12"
+ 
+@@ -149,13 +128,6 @@
+ [dependencies.regex]
+ version = "1.8.2"
+ 
+-[dependencies.rusqlite]
+-version = "0.30.0"
+-features = [
+-    "vtab",
+-    "bundled",
+-]
+-
+ [dependencies.schemars]
+ version = "0.8.12"
+ features = ["preserve_order"]
+@@ -176,13 +148,6 @@
+ [dependencies.tempfile]
+ version = "3.5.0"
+ 
+-[dependencies.tokio]
+-version = "1.28.1"
+-features = ["full"]
+-
+-[dependencies.tokio-rusqlite]
+-version = "0.5.0"
+-
+ [dependencies.tokio-stream]
+ version = "0.1.14"
+ features = [
+@@ -190,17 +155,28 @@
+     "tokio-util",
+ ]
+ 
+-[dependencies.tokio-util]
+-version = "0.7.8"
+-features = [
+-    "io",
+-    "full",
+-]
+-
+ [dependencies.tree_magic]
+ version = "3.0.3"
+ package = "tree_magic_mini"
+ 
++[target.'cfg(not(target_os = "wasi"))'.dependencies]
++astral-tokio-tar = "0.5.6"
++async-compression = { version = "0.4.0", features = ["all", "all-algorithms", "tokio"] }
++async_zip = { version = "0.0.12", features = ["full"] }
++directories-next = "2.0.0"
++open = "5"
++rusqlite = { version = "0.30.0", features = ["vtab", "bundled"] }
++tokio = { version = "1.28.1", features = ["full"] }
++tokio-rusqlite = "0.5.0"
++tokio-util = { version = "0.7.8", features = ["io", "full"] }
++
++[target.'cfg(target_os = "wasi")'.dependencies]
++async-compression = { version = "0.4.0", features = ["tokio", "gzip", "bzip2", "zstd"] }
++async_zip = { version = "0.0.12", features = ["deflate", "bzip2", "zstd"] }
++tar = { version = "=0.4.44", default-features = false }
++tokio = { version = "1.28.1", features = ["rt", "sync", "macros", "io-util"] }
++tokio-util = { version = "0.7.8", features = ["io"] }
++
+ [dev-dependencies.async-recursion]
+ version = "1.0.4"
+ 
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -1472,6 +1472,7 @@
+  "serde_json",
+  "size_format",
+  "structopt",
++ "tar",
+  "tempfile",
+  "tokio",
+  "tokio-rusqlite",
+@@ -1730,6 +1731,16 @@
+ ]
+ 
+ [[package]]
++name = "tar"
++version = "0.4.44"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1d863878d212c87a19c1a610eb53bb01fe12951c0501cf5a0d65f724914a667a"
++dependencies = [
++ "filetime",
++ "libc",
++]
++
++[[package]]
+ name = "tempfile"
+ version = "3.17.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+--- a/src/lib.rs
++++ b/src/lib.rs
+@@ -2,24 +2,32 @@
+ 
+ pub mod adapted_iter;
+ pub mod adapters;
++#[cfg(not(target_os = "wasi"))]
+ mod caching_writer;
+ pub mod config;
+ pub mod expand;
+ pub mod matching;
+ pub mod preproc;
++#[cfg(not(target_os = "wasi"))]
+ pub mod preproc_cache;
++#[cfg(target_os = "wasi")]
++pub mod wasi;
++#[cfg(target_os = "wasi")]
++pub use wasi::project_dirs;
+ pub mod recurse;
+ #[cfg(test)]
+ pub mod test_utils;
+-use anyhow::Context;
+-use anyhow::Result;
++#[cfg(not(target_os = "wasi"))]
++use anyhow::{Context, Result};
+ use async_stream::stream;
++#[cfg(not(target_os = "wasi"))]
+ use directories_next::ProjectDirs;
+ use std::time::Instant;
+ use tokio::io::AsyncRead;
+ use tokio::task::JoinHandle;
+ use tokio_util::io::StreamReader;
+ 
++#[cfg(not(target_os = "wasi"))]
+ pub fn project_dirs() -> Result<ProjectDirs> {
+     directories_next::ProjectDirs::from("", "", "ripgrep-all")
+         .context("no home directory found! :(")
+--- a/src/preproc.rs
++++ b/src/preproc.rs
+@@ -1,15 +1,19 @@
+ use crate::adapted_iter::AdaptedFilesIterBox;
+ use crate::adapters::*;
++#[cfg(not(target_os = "wasi"))]
+ use crate::caching_writer::async_read_and_write_to_cache;
+ use crate::config::RgaConfig;
+ use crate::matching::*;
++#[cfg(not(target_os = "wasi"))]
+ use crate::preproc_cache::CacheKey;
+ use crate::recurse::concat_read_streams;
++#[cfg(not(target_os = "wasi"))]
+ use crate::{
+     preproc_cache::{PreprocCache, open_cache_db},
+     print_bytes,
+ };
+ use anyhow::*;
++#[cfg(not(target_os = "wasi"))]
+ use async_compression::tokio::bufread::ZstdDecoder;
+ use async_stream::stream;
+ // use futures::future::{BoxFuture, FutureExt};
+@@ -127,6 +131,20 @@
+         .with_context(|| format!("run_adapter({})", &path_hint_copy.to_string_lossy()))
+ }
+ 
++#[cfg(target_os = "wasi")]
++async fn adapt_caching(
++    ai: AdaptInfo,
++    adapter: Arc<dyn FileAdapter>,
++    detection_reason: FileMatcher,
++    _active_adapters: ActiveAdapters,
++) -> Result<ReadBox> {
++    // The desktop SQLite cache uses a dedicated thread, unavailable on Preview 1.
++    Ok(Box::pin(concat_read_streams(
++        loop_adapt(adapter.as_ref(), detection_reason, ai).await?,
++    )))
++}
++
++#[cfg(not(target_os = "wasi"))]
+ async fn adapt_caching(
+     ai: AdaptInfo,
+     adapter: Arc<dyn FileAdapter>,
+@@ -138,7 +156,7 @@
+         "Chose adapter '{}' because of matcher {:?}",
+         &meta.name, &detection_reason
+     );
+-    eprintln!(
++    debug!(
+         "{} adapter: {}",
+         ai.filepath_hint.to_string_lossy(),
+         &meta.name
+@@ -250,7 +268,7 @@
+                         "Chose adapter '{}' because of matcher {:?}",
+                         &adapter.metadata().name, &detection_reason
+                     );
+-                    eprintln!(
++                    debug!(
+                         "{} adapter: {}",
+                         ai.filepath_hint.to_string_lossy(),
+                         &adapter.metadata().name
+--- a/src/adapters.rs
++++ b/src/adapters.rs
+@@ -4,6 +4,7 @@
+ pub mod mbox;
+ pub mod postproc;
+ use std::sync::Arc;
++#[cfg(not(target_os = "wasi"))]
+ pub mod sqlite;
+ pub mod tar;
+ pub mod writing;
+@@ -125,6 +126,7 @@
+         Arc::new(decompress::DecompressAdapter::new()),
+         Arc::new(mbox::MboxAdapter::new()),
+         Arc::new(tar::TarAdapter::new()),
++        #[cfg(not(target_os = "wasi"))]
+         Arc::new(sqlite::SqliteAdapter::new()),
+     ];
+     adapters.extend(
+--- a/src/bin/rga.rs
++++ b/src/bin/rga.rs
+@@ -106,6 +106,7 @@
+         "*".to_owned()
+     };
+ 
++    #[cfg(not(target_os = "wasi"))]
+     add_exe_to_path()?;
+ 
+     let rg_args = vec![
+@@ -115,11 +116,19 @@
+         "--smart-case",
+     ];
+ 
+-    let exe = std::env::current_exe().expect("Could not get executable location");
+-    let preproc_exe = exe.with_file_name("rga-preproc");
++    #[cfg(not(target_os = "wasi"))]
++    let preproc_exe = std::env::current_exe()
++        .expect("Could not get executable location")
++        .with_file_name("rga-preproc");
++    #[cfg(target_os = "wasi")]
++    let preproc_exe = "rga-preproc";
+ 
+     let before = Instant::now();
+-    let mut cmd = Command::new("rg");
++    #[cfg(not(target_os = "wasi"))]
++    let rg = "rg";
++    #[cfg(target_os = "wasi")]
++    let rg = "rust-rg";
++    let mut cmd = Command::new(rg);
+     cmd.args(rg_args)
+         .arg("--pre")
+         .arg(preproc_exe)
+@@ -127,20 +136,32 @@
+         .arg(pre_glob)
+         .args(passthrough_args);
+     log::debug!("rg command to run: {:?}", cmd);
+-    let mut child = cmd
++    #[cfg(not(target_os = "wasi"))]
++    let status = cmd
+         .spawn()
+-        .map_err(|e| map_exe_error(e, "rg", "Please make sure you have ripgrep installed."))?;
+-
+-    let result = child.wait()?;
++        .map_err(|e| map_exe_error(e, "rg", "Please make sure you have ripgrep installed."))?
++        .wait()?
++        .code()
++        .unwrap_or(1);
++    #[cfg(target_os = "wasi")]
++    let status = {
++        use rga::wasi::process;
++        let args = cmd
++            .get_args()
++            .map(process::utf8)
++            .collect::<std::io::Result<Vec<_>>>()?;
++        process::run(rg, &args).map_err(|e| map_exe_error(e, rg, "Install the rust-rg pkg."))?
++    };
+ 
+     log::debug!("running rg took {}", print_dur(before));
+-    if !result.success() {
+-        std::process::exit(result.code().unwrap_or(1));
++    if status != 0 {
++        std::process::exit(status);
+     }
+     Ok(())
+ }
+ 
+ /// add the directory that contains `rga` to PATH, so rga-preproc can find pandoc etc (if we are on Windows where we include dependent binaries)
++#[cfg(not(target_os = "wasi"))]
+ fn add_exe_to_path() -> Result<()> {
+     use std::env;
+     let mut exe = env::current_exe().expect("Could not get executable location");
+--- a/src/bin/rga-preproc.rs
++++ b/src/bin/rga-preproc.rs
+@@ -6,24 +6,35 @@
+ use anyhow::Context;
+ use log::debug;
+ use std::time::Instant;
++#[cfg(not(target_os = "wasi"))]
+ use tokio::fs::File;
+ 
+-#[tokio::main]
++#[cfg_attr(target_os = "wasi", tokio::main(flavor = "current_thread"))]
++#[cfg_attr(not(target_os = "wasi"), tokio::main)]
+ async fn main() -> anyhow::Result<()> {
+     env_logger::init();
+     let mut arg_arr: Vec<std::ffi::OsString> = std::env::args_os().collect();
+     let last = arg_arr.pop().expect("No filename specified");
+     let config = rga::config::parse_args(arg_arr, true)?;
+     //clap::App::new("rga-preproc").arg(Arg::from_usage())
+-    let path = {
+-        let filepath = last;
+-        std::env::current_dir()?.join(filepath)
+-    };
++    #[cfg(not(target_os = "wasi"))]
++    let path = std::env::current_dir()?.join(last);
++    // The WASI current directory appears as "/", but it is a host preopen,
++    // not the native worker's filesystem root. Preserve the original operand.
++    #[cfg(target_os = "wasi")]
++    let path = std::path::PathBuf::from(last);
+ 
++    #[cfg(not(target_os = "wasi"))]
+     let i = File::open(&path)
+         .await
+         .context("Specified input file not found")?;
++    #[cfg(not(target_os = "wasi"))]
+     let mut o = tokio::io::stdout();
++    #[cfg(target_os = "wasi")]
++    let i =
++        rga::wasi::Blocking(std::fs::File::open(&path).context("Specified input file not found")?);
++    #[cfg(target_os = "wasi")]
++    let mut o = rga::wasi::Blocking(std::io::stdout());
+     let ai = AdaptInfo {
+         inp: Box::pin(i),
+         filepath_hint: path,
+--- a/src/adapters/custom.rs
++++ b/src/adapters/custom.rs
+@@ -16,9 +16,12 @@
+ use schemars::JsonSchema;
+ use serde::{Deserialize, Serialize};
+ use std::path::Path;
++#[cfg(not(target_os = "wasi"))]
+ use std::process::Stdio;
+ use tokio::io::AsyncReadExt;
++#[cfg(not(target_os = "wasi"))]
+ use tokio::process::Child;
++#[cfg(not(target_os = "wasi"))]
+ use tokio::process::Command;
+ 
+ use tokio_util::io::StreamReader;
+@@ -160,7 +163,8 @@
+     }
+ }
+ 
+-fn proc_wait(mut child: Child, context: impl FnOnce() -> String) -> impl AsyncRead {
++#[cfg(not(target_os = "wasi"))]
++pub(super) fn proc_wait(mut child: Child, context: impl FnOnce() -> String) -> impl AsyncRead {
+     let s = stream! {
+         let res = child.wait().await?;
+         if res.success() {
+@@ -172,6 +176,7 @@
+     StreamReader::new(s)
+ }
+ 
++#[cfg(not(target_os = "wasi"))]
+ pub fn pipe_output(
+     _line_prefix: &str,
+     mut cmd: Command,
+@@ -224,6 +229,7 @@
+     })
+ }
+ impl CustomSpawningFileAdapter {
++    #[cfg(not(target_os = "wasi"))]
+     fn command(
+         &self,
+         filepath_hint: &std::path::Path,
+@@ -256,12 +262,63 @@
+             ..
+         } = ai;
+ 
+-        let cmd = Command::new(&self.binary);
+-        let cmd = self
+-            .command(&filepath_hint, cmd)
+-            .with_context(|| format!("Could not set cmd arguments for {}", self.binary))?;
+-        debug!("executing {:?}", cmd);
+-        let output = pipe_output(&line_prefix, cmd, inp, &self.binary, "")?;
++        #[cfg(not(target_os = "wasi"))]
++        let output = {
++            let cmd = self
++                .command(&filepath_hint, Command::new(&self.binary))
++                .with_context(|| format!("Could not set cmd arguments for {}", self.binary))?;
++            debug!("executing {:?}", cmd);
++            pipe_output(&line_prefix, cmd, inp, &self.binary, "")?
++        };
++        #[cfg(target_os = "wasi")]
++        let output = {
++            use crate::wasi::{
++                Blocking, SCRATCH_ROOT, SpooledWorker, process, spool, worker_scratch_path,
++            };
++            use std::os::fd::AsFd;
++            let input = spool(inp).await?;
++            let mut args = self
++                .args
++                .iter()
++                .map(|arg| arg_replacer(arg, &filepath_hint))
++                .collect::<Result<Vec<_>>>()?;
++            if self.meta.name == "poppler" && self.binary == "pdftotext" {
++                // PDFKit's pdftotext expects a file operand, not stdin.
++                if let Some(first) = args.first_mut().filter(|arg| *arg == "-") {
++                    *first = worker_scratch_path(input.path())?.to_owned();
++                }
++            }
++            if self.meta.name == "pandoc" && self.binary == "pandoc" {
++                let dir = tempfile::Builder::new()
++                    .prefix(".rga-pandoc-")
++                    .tempdir_in(SCRATCH_ROOT)?;
++                std::fs::rename(input.path(), dir.path().join("input"))?;
++                // Preview 1 Pandoc needs a named ZIP input and a guest-absolute
++                // output directory. Confine output to a fresh worker cwd, and
++                // get the input's host path after the native worker has cd'd.
++                let mut command = vec![
++                    "-c",
++                    r#"cd "$1" || exit; shift; "$@" "$PWD/input" --output=/result/text.txt"#,
++                    "dash",
++                    worker_scratch_path(dir.path())?,
++                    &self.binary,
++                ];
++                command.extend(args.iter().map(String::as_str));
++                let status = process::run("dash", &command)?;
++                anyhow::ensure!(status == 0, "pandoc exited with status {status}");
++                let file = std::fs::File::open(dir.path().join("result/text.txt"))
++                    .context("Pandoc did not produce its output file")?;
++                Box::pin(Blocking(file)) as ReadBox
++            } else {
++                let args: Vec<_> = args.iter().map(String::as_str).collect();
++                let reader = process::capture(&self.binary, &args, Some(input.as_file().as_fd()))
++                    .map_err(|error| map_exe_error(error, &self.binary, ""))?;
++                Box::pin(Blocking(SpooledWorker {
++                    output: reader,
++                    _input: input,
++                })) as ReadBox
++            }
++        };
+         Ok(one_file(AdaptInfo {
+             filepath_hint: PathBuf::from(arg_replacer(
+                 self.output_path_hint
+--- a/src/adapters/tar.rs
++++ b/src/adapters/tar.rs
+@@ -48,6 +48,7 @@
+ 
+ #[async_trait]
+ impl FileAdapter for TarAdapter {
++    #[cfg(not(target_os = "wasi"))]
+     async fn adapt(
+         &self,
+         ai: AdaptInfo,
+@@ -93,6 +94,51 @@
+ 
+         Ok(Box::pin(s))
+     }
++
++    #[cfg(target_os = "wasi")]
++    async fn adapt(
++        &self,
++        ai: AdaptInfo,
++        _detection_reason: &FileMatcher,
++    ) -> Result<AdaptedFilesIterBox> {
++        use crate::wasi::{Blocking, spool};
++        use std::io::{Read, Seek, SeekFrom};
++
++        let archive = spool(ai.inp).await?;
++        let entries = {
++            let mut reader = ::tar::Archive::new(std::fs::File::open(archive.path())?);
++            let mut entries = Vec::new();
++            for entry in reader.entries()? {
++                let entry = entry?;
++                if entry.header().entry_type().is_file() {
++                    entries.push((
++                        entry.path()?.into_owned(),
++                        entry.raw_file_position(),
++                        entry.size(),
++                    ));
++                }
++            }
++            entries
++        };
++
++        let stream = stream! {
++            for (filepath_hint, offset, size) in entries {
++                // Opening independently gives entries separate seek offsets.
++                let mut file = std::fs::File::open(archive.path())?;
++                file.seek(SeekFrom::Start(offset))?;
++                yield Ok(AdaptInfo {
++                    line_prefix: format!("{}{}: ", ai.line_prefix, filepath_hint.display()),
++                    filepath_hint,
++                    inp: Box::pin(Blocking(file.take(size))),
++                    is_real_file: false,
++                    archive_recursion_depth: ai.archive_recursion_depth + 1,
++                    config: ai.config.clone(),
++                    postprocess: ai.postprocess,
++                });
++            }
++        };
++        Ok(Box::pin(stream))
++    }
+ }
+ 
+ #[cfg(test)]
+--- a/src/adapters/ffmpeg.rs
++++ b/src/adapters/ffmpeg.rs
+@@ -5,10 +5,8 @@
+ use lazy_static::lazy_static;
+ use regex::Regex;
+ use serde::{Deserialize, Serialize};
+-use std::process::Stdio;
+-use tokio::io::AsyncWrite;
+-use tokio::io::{AsyncBufReadExt, BufReader};
+-use tokio::process::Command;
++use std::path::Path;
++use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWrite, BufReader};
+ use writing::WritingFileAdapter;
+ // todo:
+ // maybe todo: read list of extensions from
+@@ -48,6 +46,38 @@
+     }
+ }
+ 
++#[cfg(target_os = "wasi")]
++fn capture(binary: &str, args: &[&str], input: &Path, suffix: &[&str]) -> Result<super::ReadBox> {
++    use crate::wasi::{Blocking, process};
++    let args: Vec<_> = args
++        .iter()
++        .copied()
++        .chain(std::iter::once(process::utf8(input.as_os_str())?))
++        .chain(suffix.iter().copied())
++        .collect();
++    let reader = process::capture(binary, &args, None)
++        .map_err(|error| map_exe_error(error, binary, "Make sure you have ffmpeg installed."))?;
++    Ok(Box::pin(Blocking(reader)))
++}
++
++#[cfg(not(target_os = "wasi"))]
++fn capture(binary: &str, args: &[&str], input: &Path, suffix: &[&str]) -> Result<super::ReadBox> {
++    use std::process::Stdio;
++    use tokio::process::Command;
++    let mut child = Command::new(binary)
++        .args(args)
++        .arg(input)
++        .args(suffix)
++        .stdout(Stdio::piped())
++        .spawn()
++        .map_err(|error| map_exe_error(error, binary, "Make sure you have ffmpeg installed."))?;
++    let output = child.stdout.take().expect("is piped");
++    let name = binary.to_owned();
++    Ok(Box::pin(
++        output.chain(super::custom::proc_wait(child, move || name)),
++    ))
++}
++
+ #[derive(Serialize, Deserialize)]
+ struct FFprobeOutput {
+     streams: Vec<FFprobeStream>,
+@@ -78,95 +108,92 @@
+             async_writeln!(oup, "{line_prefix}[rga: skipping video in archive]\n")?;
+             return Ok(());
+         }
+-        let inp_fname = filepath_hint;
+-        let spawn_fail = |e| map_exe_error(e, "ffprobe", "Make sure you have ffmpeg installed.");
+-        let subtitle_streams = {
+-            let probe = Command::new("ffprobe")
+-                .args(vec![
+-                    "-v",
+-                    "error", // show all errors
+-                    "-select_streams",
+-                    "s", // show only subtitle streams
+-                    "-of",
+-                    "json", // use json as output format
+-                    "-show_entries",
+-                    "stream=index", // show index of subtitle streams
+-                ])
+-                .arg("-i")
+-                .arg(&inp_fname)
+-                .output()
+-                .await
+-                .map_err(spawn_fail)?;
+-            if !probe.status.success() {
+-                return Err(format_err!(
+-                    "ffprobe failed: {:?}\n{}",
+-                    probe.status,
+-                    String::from_utf8_lossy(&probe.stderr)
+-                ));
+-            }
+-            let p: FFprobeOutput = serde_json::from_slice(&probe.stdout)?;
+-            p.streams
+-        };
+-        {
+-            // extract file metadata (especially chapter names in a greppable format)
+-            let mut probe = Command::new("ffprobe")
+-                .args(vec![
+-                    "-v",
+-                    "error",
+-                    "-show_format",
+-                    "-show_streams",
+-                    "-of",
+-                    "flat",
+-                    // "-show_data",
+-                    "-show_error",
+-                    "-show_programs",
+-                    "-show_chapters",
+-                    // "-count_frames",
+-                    //"-count_packets",
+-                ])
+-                .arg("-i")
+-                .arg(&inp_fname)
+-                .stdout(Stdio::piped())
+-                .spawn()?;
+-            let mut lines = BufReader::new(probe.stdout.as_mut().unwrap()).lines();
+-            while let Some(line) = lines.next_line().await? {
+-                let line = line.replace("\\r\\n", "\n").replace("\\n", "\n"); // just unescape newlines
+-                async_writeln!(oup, "metadata: {line}")?;
+-            }
+-            let exit = probe.wait().await?;
+-            if !exit.success() {
+-                return Err(format_err!("ffprobe failed: {:?}", exit));
+-            }
++        let probe = |args: &[&str]| capture("ffprobe", args, &filepath_hint, &[]);
++        let mut raw = Vec::new();
++        probe(&[
++            "-v",
++            "error",
++            "-select_streams",
++            "s",
++            "-of",
++            "json",
++            "-show_entries",
++            "stream=index",
++            "-i",
++        ])?
++        .read_to_end(&mut raw)
++        .await?;
++        let FFprobeOutput { streams } = serde_json::from_slice(&raw)?;
++
++        let mut lines = BufReader::new(probe(&[
++            "-v",
++            "error",
++            "-show_format",
++            "-show_streams",
++            "-of",
++            "flat",
++            "-show_error",
++            "-show_programs",
++            "-show_chapters",
++            "-i",
++        ])?)
++        .lines();
++        while let Some(line) = lines.next_line().await? {
++            let line = line.replace("\\r\\n", "\n").replace("\\n", "\n");
++            async_writeln!(oup, "metadata: {line}")?;
+         }
+-        if !subtitle_streams.is_empty() {
+-            let time_re = Regex::new(r".*\d.*-->.*\d.*").unwrap();
+-            for probe_stream in subtitle_streams.iter() {
+-                // extract subtitles
+-                let mut cmd = Command::new("ffmpeg");
+-                cmd.arg("-hide_banner")
+-                    .arg("-loglevel")
+-                    .arg("panic")
+-                    .arg("-i")
+-                    .arg(&inp_fname)
+-                    .arg("-map")
+-                    .arg(format!("0:{}", probe_stream.index)) // 0 for first input
+-                    .arg("-f")
+-                    .arg("webvtt")
+-                    .arg("-");
+-                let mut cmd = cmd.stdout(Stdio::piped()).spawn().map_err(spawn_fail)?;
+-                let stdo = cmd.stdout.as_mut().expect("is piped");
+-                let mut time: String = "".to_owned();
+-                // rewrite subtitle times so they are shown as a prefix in every line
+-                let mut lines = BufReader::new(stdo).lines();
+-                while let Some(line) = lines.next_line().await? {
+-                    // 09:55.195 --> 09:56.730
+-                    if time_re.is_match(&line) {
+-                        time = line.to_owned();
+-                    } else if line.is_empty() {
+-                        async_writeln!(oup)?;
+-                    } else {
+-                        async_writeln!(oup, "{time}: {line}")?;
+-                    }
++
++        let time_re = Regex::new(r".*\d.*-->.*\d.*").unwrap();
++        for stream in streams {
++            let index = format!("0:{}", stream.index);
++            #[cfg(not(target_os = "wasi"))]
++            let reader = capture(
++                "ffmpeg",
++                &["-hide_banner", "-loglevel", "panic", "-i"],
++                &filepath_hint,
++                &["-map", &index, "-f", "webvtt", "-"],
++            )?;
++            #[cfg(target_os = "wasi")]
++            let output = {
++                use crate::wasi::{SCRATCH_ROOT, process, worker_scratch_path};
++                let output = tempfile::Builder::new()
++                    .prefix(".rga-subs-")
++                    .tempfile_in(SCRATCH_ROOT)?;
++                // The iOS ffmpeg WebVTT muxer may return 0 for "-" without
++                // writing any stdout. Read back a regular output file instead.
++                let status = process::run(
++                    "ffmpeg",
++                    &[
++                        "-y",
++                        "-hide_banner",
++                        "-loglevel",
++                        "error",
++                        "-i",
++                        process::utf8(filepath_hint.as_os_str())?,
++                        "-map",
++                        &index,
++                        "-f",
++                        "webvtt",
++                        worker_scratch_path(output.path())?,
++                    ],
++                )
++                .map_err(|error| {
++                    map_exe_error(error, "ffmpeg", "Make sure you have ffmpeg installed.")
++                })?;
++                ensure!(status == 0, "ffmpeg exited with status {status}");
++                output
++            };
++            #[cfg(target_os = "wasi")]
++            let reader = crate::wasi::Blocking(std::fs::File::open(output.path())?);
++            let mut lines = BufReader::new(reader).lines();
++            let mut time = String::new();
++            while let Some(line) = lines.next_line().await? {
++                if time_re.is_match(&line) {
++                    time = line;
++                } else if line.is_empty() {
++                    async_writeln!(oup)?;
++                } else {
++                    async_writeln!(oup, "{time}: {line}")?;
+                 }
+             }
+         }
+--- a/src/adapters/decompress.rs
++++ b/src/adapters/decompress.rs
+@@ -8,10 +8,21 @@
+ 
+ use std::path::{Path, PathBuf};
+ 
+-static EXTENSIONS: &[&str] = &["als", "bz2", "gz", "tbz", "tbz2", "tgz", "xz", "zst"];
++static EXTENSIONS: &[&str] = &[
++    "als",
++    "bz2",
++    "gz",
++    "tbz",
++    "tbz2",
++    "tgz",
++    #[cfg(not(target_os = "wasi"))]
++    "xz",
++    "zst",
++];
+ static MIME_TYPES: &[&str] = &[
+     "application/gzip",
+     "application/x-bzip",
++    #[cfg(not(target_os = "wasi"))]
+     "application/x-xz",
+     "application/zstd",
+ ];
+@@ -57,6 +68,7 @@
+     use async_compression::tokio::bufread;
+     let gz = |inp: ReadBox| Box::pin(bufread::GzipDecoder::new(BufReader::new(inp)));
+     let bz2 = |inp: ReadBox| Box::pin(bufread::BzDecoder::new(BufReader::new(inp)));
++    #[cfg(not(target_os = "wasi"))]
+     let xz = |inp: ReadBox| Box::pin(bufread::XzDecoder::new(BufReader::new(inp)));
+     let zst = |inp: ReadBox| Box::pin(bufread::ZstdDecoder::new(BufReader::new(inp)));
+ 
+@@ -65,12 +77,14 @@
+             "als" | "gz" | "tgz" => gz(inp),
+             "bz2" | "tbz" | "tbz2" => bz2(inp),
+             "zst" => zst(inp),
++            #[cfg(not(target_os = "wasi"))]
+             "xz" => xz(inp),
+             ext => Err(format_err!("don't know how to decompress {}", ext))?,
+         },
+         MimeType(mime) => match mime.as_ref() {
+             "application/gzip" => gz(inp),
+             "application/x-bzip" => bz2(inp),
++            #[cfg(not(target_os = "wasi"))]
+             "application/x-xz" => xz(inp),
+             "application/zstd" => zst(inp),
+             mime => Err(format_err!("don't know how to decompress mime {}", mime))?,
+--- a/src/adapters/postproc.rs
++++ b/src/adapters/postproc.rs
+@@ -8,6 +8,7 @@
+ use bytes::Bytes;
+ use encoding_rs::Encoding;
+ use encoding_rs_io::DecodeReaderBytesBuilder;
++#[cfg(not(target_os = "wasi"))]
+ use tokio_util::io::SyncIoBridge;
+ 
+ use std::io::Cursor;
+@@ -95,28 +96,43 @@
+     let inp = Cursor::new(fourk).chain(beginning.into_inner());
+     match enc {
+         Some((enc, _)) if enc != encoding_rs::UTF_8 => {
+-            // detected UTF16LE or UTF16BE, convert to UTF8 in separate thread
+-            // TODO: parse these options from ripgrep's configuration
+-            let encoding = None; // detect bom but usually assume utf8
+-            let bom_sniffing = true;
+-            let mut decode_builder = DecodeReaderBytesBuilder::new();
+-            // https://github.com/BurntSushi/ripgrep/blob/a7d26c8f144a4957b75f71087a66692d0b25759a/grep-searcher/src/searcher/mod.rs#L706
+-            // this detects utf-16 BOMs and transcodes to utf-8 if they are present
+-            // it does not detect any other char encodings. that would require https://github.com/hsivonen/chardetng or similar but then binary detection is hard (?)
+-            let mut inp = decode_builder
+-                .encoding(encoding)
+-                .utf8_passthru(true)
+-                .strip_bom(bom_sniffing)
+-                .bom_override(true)
+-                .bom_sniffing(bom_sniffing)
+-                .build(SyncIoBridge::new(inp));
+-            let oup = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
+-                let mut oup = Vec::new();
+-                std::io::Read::read_to_end(&mut inp, &mut oup)?;
+-                Ok(oup)
+-            })
+-            .await??;
+-            Ok(Box::pin(Cursor::new(oup)))
++            #[cfg(target_os = "wasi")]
++            {
++                let mut inp = inp;
++                let mut bytes = Vec::new();
++                inp.read_to_end(&mut bytes).await?;
++                let mut reader = DecodeReaderBytesBuilder::new()
++                    .strip_bom(true)
++                    .build(&bytes[..]);
++                let mut utf8 = Vec::new();
++                std::io::Read::read_to_end(&mut reader, &mut utf8)?;
++                return Ok(Box::pin(Cursor::new(utf8)));
++            }
++            #[cfg(not(target_os = "wasi"))]
++            {
++                // detected UTF16LE or UTF16BE, convert to UTF8 in separate thread
++                // TODO: parse these options from ripgrep's configuration
++                let encoding = None; // detect bom but usually assume utf8
++                let bom_sniffing = true;
++                let mut decode_builder = DecodeReaderBytesBuilder::new();
++                // https://github.com/BurntSushi/ripgrep/blob/a7d26c8f144a4957b75f71087a66692d0b25759a/grep-searcher/src/searcher/mod.rs#L706
++                // this detects utf-16 BOMs and transcodes to utf-8 if they are present
++                // it does not detect any other char encodings. that would require https://github.com/hsivonen/chardetng or similar but then binary detection is hard (?)
++                let mut inp = decode_builder
++                    .encoding(encoding)
++                    .utf8_passthru(true)
++                    .strip_bom(bom_sniffing)
++                    .bom_override(true)
++                    .bom_sniffing(bom_sniffing)
++                    .build(SyncIoBridge::new(inp));
++                let oup = tokio::task::spawn_blocking(move || -> Result<Vec<u8>> {
++                    let mut oup = Vec::new();
++                    std::io::Read::read_to_end(&mut inp, &mut oup)?;
++                    Ok(oup)
++                })
++                .await??;
++                Ok(Box::pin(Cursor::new(oup)))
++            }
+         }
+         _ => {
+             if has_binary {
+--- a/src/adapters/zip.rs
++++ b/src/adapters/zip.rs
+@@ -53,9 +53,11 @@
+             postprocess,
+             line_prefix,
+             config,
++            #[cfg(not(target_os = "wasi"))]
+             is_real_file,
+             ..
+         } = ai;
++        #[cfg(not(target_os = "wasi"))]
+         if is_real_file {
+             use async_zip::read::fs::ZipFileReader;
+ 
+@@ -99,8 +101,9 @@
+                 }
+             };
+ 
+-            Ok(Box::pin(s))
+-        } else {
++            return Ok(Box::pin(s));
++        }
++        {
+             use async_zip::read::stream::ZipFileReader;
+             let mut zip = ZipFileReader::new(inp);
+ 
+--- /dev/null
++++ b/src/wasi.rs
+@@ -0,0 +1,104 @@
++use std::io::{self, Read, Seek, SeekFrom, Write};
++use std::path::{Path, PathBuf};
++use std::pin::Pin;
++use std::task::{Context, Poll};
++
++use tempfile::NamedTempFile;
++use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
++
++pub mod process {
++    include!(env!("ASHELL_WASI_PROCESS_RS"));
++}
++
++pub struct ProjectDirs {
++    cache: PathBuf,
++    config: PathBuf,
++}
++
++impl ProjectDirs {
++    pub fn cache_dir(&self) -> &Path {
++        &self.cache
++    }
++
++    pub fn config_dir(&self) -> &Path {
++        &self.config
++    }
++}
++
++pub fn project_dirs() -> anyhow::Result<ProjectDirs> {
++    let home = std::env::var_os("HOME")
++        .map(PathBuf::from)
++        .unwrap_or(std::env::current_dir()?);
++    let path = |key, default| {
++        std::env::var_os(key)
++            .map(PathBuf::from)
++            .unwrap_or_else(|| home.join(default))
++    };
++    Ok(ProjectDirs {
++        cache: path("XDG_CACHE_HOME", ".cache").join("ripgrep-all"),
++        config: path("XDG_CONFIG_HOME", ".config").join("ripgrep-all"),
++    })
++}
++
++// WASI Preview 1 file I/O blocks. Rust's guest has no background threads to
++// implement Tokio's blocking pool, so these operations run on the guest.
++pub struct Blocking<T>(pub T);
++
++impl<T: Read + Unpin> AsyncRead for Blocking<T> {
++    fn poll_read(
++        self: Pin<&mut Self>,
++        _: &mut Context<'_>,
++        buf: &mut ReadBuf<'_>,
++    ) -> Poll<io::Result<()>> {
++        let size = self.get_mut().0.read(buf.initialize_unfilled())?;
++        buf.advance(size);
++        Poll::Ready(Ok(()))
++    }
++}
++
++impl<T: Write + Unpin> AsyncWrite for Blocking<T> {
++    fn poll_write(
++        self: Pin<&mut Self>,
++        _: &mut Context<'_>,
++        buf: &[u8],
++    ) -> Poll<io::Result<usize>> {
++        Poll::Ready(self.get_mut().0.write(buf))
++    }
++
++    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
++        Poll::Ready(self.get_mut().0.flush())
++    }
++
++    fn poll_shutdown(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
++        self.poll_flush(cx)
++    }
++}
++
++// WasmKit maps the guest root to the native worker's current directory.
++pub const SCRATCH_ROOT: &str = "/";
++
++pub fn worker_scratch_path(path: &Path) -> io::Result<&str> {
++    let relative = path.strip_prefix(SCRATCH_ROOT).map_err(io::Error::other)?;
++    process::utf8(relative.as_os_str())
++}
++
++pub async fn spool(mut input: crate::adapters::ReadBox) -> io::Result<NamedTempFile> {
++    let mut file = tempfile::Builder::new()
++        .prefix(".rga-")
++        .tempfile_in(SCRATCH_ROOT)?;
++    tokio::io::copy(&mut input, &mut Blocking(file.as_file_mut())).await?;
++    file.as_file_mut().seek(SeekFrom::Start(0))?;
++    Ok(file)
++}
++
++pub struct SpooledWorker {
++    pub output: process::WorkerReader,
++    // Some adapters (PDFKit) open the input by path rather than using stdin.
++    pub _input: NamedTempFile,
++}
++
++impl Read for SpooledWorker {
++    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
++        self.output.read(buf)
++    }
++}

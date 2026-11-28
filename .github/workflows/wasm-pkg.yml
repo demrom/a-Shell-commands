@@ -15,12 +15,12 @@ on:
         description: Probe the unsupported upstream ast-grep CLI instead of building the catalog
         type: boolean
         default: false
-      probe_rga:
-        description: Collect stock ripgrep-all WASI build diagnostics instead of publishing a catalog
-        type: boolean
-        default: false
       build_rga_rg:
         description: Build the ripgrep dependency with a-Shell worker preprocessing
+        type: boolean
+        default: false
+      build_rga:
+        description: Build the rga package and its worker-enabled dependencies
         type: boolean
         default: false
 
@@ -46,8 +46,8 @@ jobs:
           enable-cache: false
       - name: Prepare pinned Rust toolchain
         run: rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
-      - name: Prepare pinned WASI SDK for tree-sitter
-        if: inputs.probe_ast_grep || inputs.probe_rga
+      - name: Prepare pinned WASI SDK for native dependencies
+        if: inputs.probe_ast_grep || inputs.build_rga
         run: |
           sdk="$RUNNER_TEMP/wasi-sdk.tar.gz"
           curl --fail --silent --show-error --location --retry 3 \
@@ -63,10 +63,9 @@ jobs:
       - name: Build catalog
         id: build
         env:
-          CATALOG_TARGET: ${{ inputs.probe_rga && 'rga' || inputs.build_rga_rg && 'rga-rg' || inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
+          CATALOG_TARGET: ${{ inputs.build_rga && 'rga' || inputs.build_rga_rg && 'rga-rg' || inputs.probe_ast_grep && 'ast-grep' || 'supported' }}
         run: rust-pkg/catalog.sh "$RUNNER_TEMP/catalog" "$RUNNER_TEMP/cargo-build" "$CATALOG_TARGET"
       - name: Inspect and hash payloads
-        if: '!inputs.probe_rga'
         run: |
           cd "$RUNNER_TEMP/catalog"
           file artifacts/*.wasm
@@ -82,7 +81,6 @@ jobs:
             done
           } | tee "$GITHUB_STEP_SUMMARY"
       - name: Upload pkg catalog
-        if: '!inputs.probe_rga'
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: wasm-pkg-${{ github.sha }}-${{ github.run_attempt }}

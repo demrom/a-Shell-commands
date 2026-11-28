@@ -152,6 +152,11 @@ def build(
                 "The maintained registry patch cannot be applied to a Git source"
             )
         request["patch_sha256"] = hashlib.sha256(patch.read_bytes()).hexdigest()
+    process_source = os.environ.get("ASHELL_WASI_PROCESS_RS")
+    if process_source:
+        request["ashell_process_sha256"] = hashlib.sha256(
+            Path(process_source).read_bytes()
+        ).hexdigest()
     key = hashlib.sha256(json.dumps(request, sort_keys=True).encode()).hexdigest()
     work = cache / key
     work.mkdir(parents=True, exist_ok=True)
