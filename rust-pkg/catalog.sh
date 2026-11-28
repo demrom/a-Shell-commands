@@ -2,7 +2,7 @@
 # Build every requested pin even when another package fails; return nonzero on failure.
 set -eu
 if [ "$#" -lt 2 ] || [ "$#" -gt 3 ]; then
-  echo "Usage: $0 CATALOG_DIRECTORY BUILD_CACHE_DIRECTORY [supported|ast-grep]" >&2
+  echo "Usage: $0 CATALOG_DIRECTORY BUILD_CACHE_DIRECTORY [supported|ast-grep|rga]" >&2
   exit 2
 fi
 builder="$(dirname "$0")/build.py"
@@ -26,6 +26,10 @@ case ${3:-supported} in
   ast-grep)
     # Explicit probe: the upstream CLI does not currently compile for WASI.
     build ast-grep 0.51.3 ast-grep
+    ;;
+  rga)
+    # Build diagnostics only. A stock WASI CLI cannot spawn rg or its preprocessors.
+    build ripgrep_all 0.10.10 rga
     ;;
   *) echo "Unknown catalog target: $3" >&2; exit 2 ;;
 esac
