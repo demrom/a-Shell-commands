@@ -28,11 +28,13 @@ exec 3>&1 >"$work/build.log" 2>&1
 trap 'tail -n 80 "$work/build.log" >&3' EXIT
 archive="$work/coreutils-$version.tar.xz"
 curl --fail --silent --show-error --location --retry 3 "$source_url" -o "$archive"
-printf '%s  %s\n' "$source_digest" "$archive" | sha256sum --check
+printf '%s  %s\n' "$source_digest" "$archive" | sha256sum -c -
 source="$work/coreutils-$version"
 tar -xJf "$archive" -C "$work"
 export LC_ALL=C SOURCE_DATE_EPOCH=0
 cc=("$sdk/bin/clang" --target=wasm32-unknown-wasip1 "--sysroot=$sdk/share/wasi-sysroot")
+cppflags=("-I$overlay/include" -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID
+  -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_PROCESS_CLOCKS)
 for stem in process signals fork accounts; do
   "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -I "$overlay/include" \
     -c "$overlay/$stem.c" -o "$work/$stem.o"
@@ -44,11 +46,13 @@ done
 cd "$work"
 mkdir -p build
 cd "$work/build"
-CC="${cc[*]}" AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" \
-  CPPFLAGS="-I$overlay/include -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_PROCESS_CLOCKS" \
+# Gnulib's native runtime probe accepts ENOEXEC or an admitted worker's exit 127
+# for a file without a shebang. Both a-Shell engines produce the latter.
+gl_cv_func_posix_spawnp_secure_exec=yes \
+  CC="${cc[*]}" AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" CPPFLAGS="${cppflags[*]}" \
   CFLAGS="-O2 -g0 -ffile-prefix-map=$work=/build" \
   LDFLAGS="-Wl,--export-if-defined=__stack_pointer" \
-  LIBS="$work/libashell-process.a -lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-mman -lwasi-emulated-process-clocks" \
+  LIBS="$work/libashell-process.a -lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-mman -lwasi-emulated-process-clocks -lsetjmp" \
   "$source/configure" --host=wasm32-unknown-wasi --build="$("$source/build-aux/config.guess")" \
   --disable-nls --disable-threads --disable-acl --disable-xattr --disable-libcap --without-selinux \
   --without-libgmp
@@ -56,19 +60,25 @@ CC="${cc[*]}" AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" \
 make -j2 -f Makefile -f - ashell-built-sources <<'MAKE'
 ashell-built-sources: $(BUILT_SOURCES)
 MAKE
-# Preview 1 has no mount table backend. Only df, du and stat reference
-# this archive member; the selected programs must link without it.
-# Keep compiling independent objects after a failure so CI reports all portability errors.
-make -k -j2 -f - -f Makefile ASHELL_GNULIB_HEADER="$recipe_dir/gnulib-wasi.h" src/ls src/sort src/env src/timeout <<'MAKE'
-override lib_libcoreutils_a_OBJECTS = $(filter-out lib/libcoreutils_a-mountlist.$(OBJEXT),$(am_lib_libcoreutils_a_OBJECTS))
-lib/libcoreutils_a-opendirat.o lib/libcoreutils_a-fts.o lib/libcoreutils_a-backupfile.o: CPPFLAGS += -include $(ASHELL_GNULIB_HEADER)
+"${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror "${cppflags[@]}" -I "$PWD/lib" -I "$source/lib" \
+  -c "$recipe_dir/gnulib-wasi.c" -o "$work/gnulib-wasi.o"
+# Only archive members outside the four targets' link closure are omitted.
+# Keep compiling independent objects after failures to collect CI diagnostics.
+make -k -j2 -f - -f Makefile ASHELL_GNULIB_HEADER="$recipe_dir/gnulib-wasi.h" \
+  ASHELL_GNULIB_OBJECT="$work/gnulib-wasi.o" src/ls src/sort src/env src/timeout <<'MAKE'
+ashell_unused = mountlist savedir unlinkdir getaddrinfo getgroups getugroups
+ashell_replaced = getdtablesize getlocalename_l-unsafe
+override lib_libcoreutils_a_OBJECTS = $(filter-out $(addprefix lib/libcoreutils_a-,$(addsuffix .$(OBJEXT),$(ashell_unused) $(ashell_replaced))),$(am_lib_libcoreutils_a_OBJECTS)) $(ASHELL_GNULIB_OBJECT)
+lib/libcoreutils_a-opendirat.o lib/libcoreutils_a-fts.o lib/libcoreutils_a-backupfile.o: CPPFLAGS += -DASHELL_GNULIB_OPENDIRAT -include $(ASHELL_GNULIB_HEADER)
+lib/libcoreutils_a-time_rz.o lib/libcoreutils_a-mktime.o: CPPFLAGS += -include $(ASHELL_GNULIB_HEADER)
+src/ls.o: CFLAGS += -mllvm -wasm-enable-sjlj
 MAKE
 
 sources="$catalog/sources"
 mkdir -p "$sources"
 cp "$archive" "$sources/"
 cp "$source/COPYING" "$sources/COPYING.coreutils"
-cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/gnulib-wasi.h" "$sources/"
+cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" "$sources/"
 overlay_repo=$(git -C "$overlay" rev-parse --show-toplevel)
 git -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$sources/ashell-overlay.tar"
 
@@ -77,8 +87,12 @@ jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha2
   '{source:"GNU coreutils",version:$version,source_url:$source_url,archive_sha256:$archive_sha256,overlay_commit:$overlay_commit,overlay_url:$overlay_url,wasi_sdk:34,binaryen:133}' \
   > "$work/provenance.json"
 for command in ls sort env timeout; do
-  "$wasm_opt" "src/$command" -O2 --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
-    -o "$work/$command.wasm"
+  flags=(-O2)
+  case "$command" in
+    ls) flags+=(--emit-exnref) ;; # SDK setjmp emits legacy Wasm exceptions.
+    timeout) flags+=(--asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork) ;;
+  esac
+  "$wasm_opt" "src/$command" "${flags[@]}" -o "$work/$command.wasm"
   uv run "$builder" pack-wasm "$work/$command.wasm" --name "gnu-$command" \
     --source "$catalog" --provenance "$work/provenance.json"
 done
