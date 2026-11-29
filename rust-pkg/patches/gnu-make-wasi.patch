@@ -1,0 +1,68 @@
+--- a/src/dir.c
++++ b/src/dir.c
+@@ -19,6 +19,7 @@
+ #include "filedef.h"
+ #include "dep.h"
+ #include "debug.h"
++#include <stddef.h>
+ 
+ #ifdef  HAVE_DIRENT_H
+ # include <dirent.h>
+@@ -1253,7 +1254,7 @@
+           /* The glob interface wants a 'struct dirent', so mock one up.  */
+           struct dirent *d;
+           size_t len = df->length + 1;
+-          size_t sz = sizeof (*d) - sizeof (d->d_name) + len;
++          size_t sz = offsetof (struct dirent, d_name) + len;
+           if (sz > bufsz)
+             {
+               bufsz *= 2;
+--- a/src/main.c
++++ b/src/main.c
+@@ -1160,11 +1160,11 @@
+     }
+ }
+ 
+-#ifdef MK_OS_ZOS
++#if defined(MK_OS_ZOS) || defined(__wasi__)
+ extern char **environ;
+ #endif
+ 
+-#if defined(_AMIGA) || defined(MK_OS_ZOS)
++#if defined(_AMIGA) || defined(MK_OS_ZOS) || defined(__wasi__)
+ int
+ main (int argc, char **argv)
+ #else
+@@ -1482,7 +1482,7 @@
+      done before $(MAKE) is figured out so its definitions will not be
+      from the environment.  */
+ 
+-#ifdef MK_OS_ZOS
++#if defined(MK_OS_ZOS) || defined(__wasi__)
+   char **envp = environ;
+ #endif
+ 
+--- a/src/job.c
++++ b/src/job.c
+@@ -2414,6 +2414,13 @@
+   if ((r = posix_spawnattr_setflags (&attr, flags)) != 0)
+     goto cleanup;
+ 
++#ifdef __wasi__
++  /* Let a-Shell resolve signed native commands as well as WASM files.  */
++  cmd = argv[0];
++  while ((r = posix_spawnp (&pid, cmd, &fa, &attr, argv,
++                            child->environment)) == EINTR)
++    ;
++#else
+   /* Look up the program on the child's PATH, if needed.  */
+   {
+     const char *p = NULL;
+@@ -2452,6 +2459,7 @@
+   while ((r = posix_spawn (&pid, cmd, &fa, &attr, argv,
+                            child->environment)) == EINTR)
+     ;
++#endif
+ 
+   /* posix_spawn() doesn't provide sh fallback like exec() does; implement
+      it here.  POSIX doesn't specify the path to sh so use the default.  */
