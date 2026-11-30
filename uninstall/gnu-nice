@@ -1,0 +1,2 @@
+#!/bin/sh
+rm -f "$HOME/Documents/bin/gnu-nice" "$HOME/Documents/bin/gnu-nice.wasm" "$HOME/Documents/bin/gnu-nice-worker.wasm"
