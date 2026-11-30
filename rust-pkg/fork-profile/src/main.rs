@@ -2,15 +2,18 @@
 use std::{env, error::Error, fs, io::Write};
 use wasm_encoder::{ExportKind, ExportSection, Module, RawSection, SectionId};
 use wasmparser::{
-    DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload, RefType, TypeRef,
-    ValType, Validator, WasmFeatures,
+    Catch, DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload, RefType,
+    TypeRef, ValType, Validator, WasmFeatures,
 };
 
 const PREFIX: &str = "__ashell_fork_v1_";
 const MAX_INITIAL_PAGES: u64 = (32 * 1024 * 1024) / 65536;
 
-fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
-    let features = WasmFeatures::WASM2.difference(WasmFeatures::SIMD);
+fn index_store(input: &[u8], standard_eh: bool) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut features = WasmFeatures::WASM2.difference(WasmFeatures::SIMD);
+    if standard_eh {
+        features.insert(WasmFeatures::EXCEPTIONS);
+    }
     let types = Validator::new_with_features(features).validate_all(input)?;
     let module_types = types.as_ref();
     let mut exports = ExportSection::new();
@@ -139,6 +142,20 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
                     exports.export(item.name, kind, item.index);
                 }
             }
+            Payload::TagSection(tags) => {
+                // Tags are recreated by the verified image. Only numeric
+                // payloads are allowed; the snapshot cannot carry references.
+                for tag in tags {
+                    if module_types[module_types.core_type_at_in_module(tag?.func_type_idx)]
+                        .unwrap_func()
+                        .params()
+                        .iter()
+                        .any(|value| matches!(value, ValType::Ref(_)))
+                    {
+                        return Err("exception tag payload contains a reference".into());
+                    }
+                }
+            }
             Payload::StartSection { func, .. } => {
                 if func < imported_functions {
                     return Err("imported core start function".into());
@@ -152,13 +169,25 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
                     }
                 }
                 for op in body.get_operators_reader()? {
-                    if matches!(
-                        op?,
-                        Operator::TableInit { .. } | Operator::MemoryInit { .. }
-                    ) {
-                        return Err(
-                            "segment initialization needs snapshot lifetime tracking".into()
-                        );
+                    match op? {
+                        Operator::TableInit { .. } | Operator::MemoryInit { .. } => {
+                            return Err(
+                                "segment initialization needs snapshot lifetime tracking".into()
+                            );
+                        }
+                        Operator::ThrowRef => {
+                            return Err("throw_ref is not supported across fork".into());
+                        }
+                        Operator::TryTable { try_table }
+                            if try_table.catches.iter().any(|catch| {
+                                matches!(catch, Catch::OneRef { .. } | Catch::AllRef { .. })
+                            }) =>
+                        {
+                            return Err(
+                                "exception reference catch is not supported across fork".into()
+                            );
+                        }
+                        _ => {}
                     }
                 }
             }
@@ -212,12 +241,17 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let [input, output] = env::args_os()
-        .skip(1)
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| "usage: ashell-fork-profile ASYNCIFIED_INPUT NEW_OUTPUT")?;
-    let output_bytes = index_store(&fs::read(input)?)?;
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    let (standard_eh, input, output) = match args.as_slice() {
+        [input, output] => (false, input, output),
+        [option, input, output] if option == "--standard-eh" => (true, input, output),
+        _ => {
+            return Err(
+                "usage: ashell-fork-profile [--standard-eh] ASYNCIFIED_INPUT NEW_OUTPUT".into(),
+            );
+        }
+    };
+    let output_bytes = index_store(&fs::read(input)?, standard_eh)?;
     // Never overwrite the input or an already packed artifact.
     fs::OpenOptions::new()
         .write(true)
