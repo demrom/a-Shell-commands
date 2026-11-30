@@ -1,0 +1,72 @@
+#!/bin/sh
+set -e
+
+name=gnu-timeout
+bin="$HOME/Documents/bin"
+receipts="$HOME/Documents/.pkg"
+catalog=${PKG_SERVER:-https://raw.githubusercontent.com/holzschu/a-Shell-commands/master}
+assets=${PKG_ASSET_SERVER:-https://github.com/holzschu/a-Shell-commands/releases/download/0.1}
+guest_sha256=7c2fa7441bd6e8f2139ce5fd15b371df1f0f7a2910d7524b022c7bf92a678ce5
+uninstall_sha256=0de3216a5e11156d5429f0d2f284250d74ef52f3b9fa6eb5405f392af513ad28
+
+matches() {
+    [ -f "$1" ] && [ ! -L "$1" ] || return 1
+    digest=$(sha256 "$1") || return 1
+    [ "${digest##* }" = "$2" ]
+}
+
+if [ -x "$bin/$name" ] && [ ! -L "$bin/$name" ] &&
+    matches "$bin/$name.wasm" "$guest_sha256" &&
+    matches "$receipts/$name" "$uninstall_sha256"; then
+    echo "$name is already installed"
+    exit 0
+fi
+for path in "$bin/$name" "$bin/$name.wasm" "$receipts/$name"; do
+    if [ -e "$path" ] || [ -L "$path" ]; then
+        echo "$name: refusing to replace $path; remove it before reinstalling" >&2
+        exit 1
+    fi
+done
+
+echo "Installing $name"
+mkdir -p "$bin" "$receipts"
+stage="$HOME/tmp/$name.download.$$"
+while [ -e "$stage" ] || [ -L "$stage" ]; do
+    stage="$stage.next"
+done
+mkdir "$stage"
+installed=0
+cleanup() {
+    if [ "$installed" -eq 0 ]; then
+        if [ "$stage/$name" -ef "$bin/$name" ]; then rm -f "$bin/$name"; fi
+        if [ "$stage/$name.wasm" -ef "$bin/$name.wasm" ]; then rm -f "$bin/$name.wasm"; fi
+        if [ "$stage/receipt/$name" -ef "$receipts/$name" ]; then rm -f "$receipts/$name"; fi
+    fi
+    rm -f "$stage/$name.wasm" "$stage/$name" "$stage/receipt/$name"
+    if [ -d "$stage/receipt" ]; then rmdir "$stage/receipt"; fi
+    rmdir "$stage"
+}
+trap cleanup 0
+trap 'exit 1' HUP INT TERM
+mkdir "$stage/receipt"
+
+curl -fLSs "${assets%/}/$name.wasm" -o "$stage/$name.wasm"
+if ! matches "$stage/$name.wasm" "$guest_sha256"; then
+    echo "$name: WASM SHA-256 mismatch" >&2
+    exit 1
+fi
+curl -fLSs "${catalog%/}/uninstall/$name" -o "$stage/receipt/$name"
+if ! matches "$stage/receipt/$name" "$uninstall_sha256"; then
+    echo "$name: uninstall SHA-256 mismatch" >&2
+    exit 1
+fi
+cat >"$stage/$name" <<'EOF'
+#!/bin/sh
+wasm "$HOME/Documents/bin/gnu-timeout.wasm" "$@"
+EOF
+chmod +x "$stage/$name"
+# Directory operands keep the final basenames and fail without replacing files.
+ln "$stage/receipt/$name" "$receipts/"
+ln "$stage/$name.wasm" "$bin/"
+ln "$stage/$name" "$bin/"
+installed=1

@@ -1,0 +1,2 @@
+#!/bin/sh
+rm -f "$HOME/Documents/bin/gnu-timeout" "$HOME/Documents/bin/gnu-timeout.wasm"

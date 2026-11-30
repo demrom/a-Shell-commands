@@ -26,6 +26,7 @@ getopt
 git
 glow
 gnu-pw-mgr
+gnu-timeout
 graphviz
 hexdump
 imgcat
