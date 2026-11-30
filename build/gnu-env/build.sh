@@ -1,18 +1,35 @@
 #!/usr/bin/env bash
-# Build GNU env for the a-Shell WebView process API on x86-64 Linux.
+# Build a GNU command for the a-Shell WebView process API on x86-64 Linux.
 set -euo pipefail
 
-if [[ $# != 1 || $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
-    echo "Usage (x86-64 Linux): $0 OUTPUT_DIRECTORY" >&2
+if [[ $# -lt 1 || $# -gt 2 || $(uname -s) != Linux || $(uname -m) != x86_64 ]]; then
+    echo "Usage (x86-64 Linux): $0 OUTPUT_DIRECTORY [PROFILE]" >&2
     exit 2
 fi
 recipe=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+
+# With no profile, keep building the original env guest.
+program='env'
+coreutils_target=src/env
+overlay_commit=7cee4ec8df11cfe0210ecafd1c42f60e7b5efefb
+overlay_units=(process signals fork accounts)
+overlay_flags=()
+ldflags=('-Wl,--export-if-defined=__stack_pointer')
+opt_flags=(-O2)
+extra_sources=()
+profile_dir=
+if [[ $# == 2 ]]; then
+    profile_dir=$(cd -- "$(dirname -- "$2")" && pwd -P)
+    # shellcheck source=/dev/null
+    source "$profile_dir/$(basename -- "$2")"
+fi
+
 mkdir -p -- "$1"
 output=$(cd -- "$1" && pwd -P)
 work=$(mktemp -d)
 trap 'rm -rf -- "${work:?}"' EXIT
 work=$(cd -- "$work" && pwd -P)
-if [[ "$work:$recipe" =~ [[:space:]] ]]; then
+if [[ "$work:$recipe:$profile_dir" =~ [[:space:]] ]]; then
     echo "The temporary and recipe directories must not contain whitespace" >&2
     exit 2
 fi
@@ -34,11 +51,9 @@ tar -xJf coreutils-9.12.tar.xz
 tar -xzf wasi-sdk.tar.gz --strip-components=1 -C sdk
 tar -xzf binaryen.tar.gz --strip-components=1 -C binaryen
 
-# The POSIX spawn shim is the public revision used by the #97 guest.
-overlay_commit=7cee4ec8df11cfe0210ecafd1c42f60e7b5efefb
 git init -q overlay
 git -C overlay remote add origin https://github.com/demrom/a-shell.git
-git -C overlay sparse-checkout set wasm-process
+git -C overlay sparse-checkout set --no-cone '/LICENSE' '/wasm-process/'
 git -C overlay fetch --depth=1 --filter=blob:none origin "$overlay_commit"
 git -C overlay checkout -q --detach "$overlay_commit"
 
@@ -49,11 +64,13 @@ overlay="$work/overlay/wasm-process"
 cc=("$sdk/bin/clang" --target=wasm32-unknown-wasip1 "--sysroot=$sdk/share/wasi-sysroot")
 cppflags=("-I$overlay/include" -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID
     -D_WASI_EMULATED_MMAN -D_WASI_EMULATED_PROCESS_CLOCKS)
-for stem in process signals fork accounts; do
-    "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -I "$overlay/include" \
+overlay_objects=()
+for stem in "${overlay_units[@]}"; do
+    "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror -I "$overlay/include" "${overlay_flags[@]}" \
         -c "$overlay/$stem.c" -o "$work/$stem.o"
+    overlay_objects+=("$work/$stem.o")
 done
-"$sdk/bin/llvm-ar" rcs "$work/libashell-process.a" "$work/"{process,signals,fork,accounts}.o
+"$sdk/bin/llvm-ar" rcs "$work/libashell-process.a" "${overlay_objects[@]}"
 
 mkdir build
 cd build
@@ -61,7 +78,7 @@ cd build
 gl_cv_func_posix_spawnp_secure_exec=yes \
     CC="${cc[*]}" AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib" CPPFLAGS="${cppflags[*]}" \
     CFLAGS="-O2 -g0 -ffile-prefix-map=$work=/build" \
-    LDFLAGS="-Wl,--export-if-defined=__stack_pointer" \
+    LDFLAGS="${ldflags[*]}" \
     LIBS="$work/libashell-process.a -lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-mman -lwasi-emulated-process-clocks -lsetjmp" \
     "$source/configure" --host=wasm32-unknown-wasi --build="$("$source/build-aux/config.guess")" \
     --disable-nls --disable-threads --disable-acl --disable-xattr --disable-libcap --without-selinux \
@@ -72,12 +89,18 @@ make -j2 -f Makefile -f - ashell-built-sources <<'MAKE'
 .PHONY: ashell-built-sources
 ashell-built-sources: $(BUILT_SOURCES)
 MAKE
+for header in dirent.h langinfo.h locale.h signal.h spawn.h sys/wait.h unistd.h; do
+    if [[ ! -s "lib/$header" ]]; then
+        echo "Missing generated Gnulib header: $header" >&2
+        exit 1
+    fi
+done
 "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror "${cppflags[@]}" -I "$PWD/lib" -I "$source/lib" \
     -c "$recipe/gnulib-wasi.c" -o "$work/gnulib-wasi.o"
 
-# Omit backends outside env's link closure and use the WASI compatibility object.
+# Omit unavailable backends and use the WASI compatibility object.
 make -j2 -f - -f Makefile ASHELL_GNULIB_HEADER="$recipe/gnulib-wasi.h" \
-    ASHELL_GNULIB_OBJECT="$work/gnulib-wasi.o" src/env <<'MAKE'
+    ASHELL_GNULIB_OBJECT="$work/gnulib-wasi.o" "$coreutils_target" <<'MAKE'
 ashell_unused = mountlist savedir unlinkdir getaddrinfo getgroups getugroups
 ashell_replaced = getdtablesize getlocalename_l-unsafe
 override lib_libcoreutils_a_OBJECTS = $(filter-out $(addprefix lib/libcoreutils_a-,$(addsuffix .$(OBJEXT),$(ashell_unused) $(ashell_replaced))),$(am_lib_libcoreutils_a_OBJECTS)) $(ASHELL_GNULIB_OBJECT)
@@ -85,11 +108,25 @@ lib/libcoreutils_a-opendirat.o lib/libcoreutils_a-fts.o lib/libcoreutils_a-backu
 lib/libcoreutils_a-time_rz.o lib/libcoreutils_a-mktime.o: CPPFLAGS += -include $(ASHELL_GNULIB_HEADER)
 MAKE
 
-"$work/binaryen/bin/wasm-opt" src/env -O2 -o "$work/gnu-env.wasm"
+payload="$coreutils_target"
+if declare -F build_payload >/dev/null; then
+    build_payload
+fi
+wasm_opt="$work/binaryen/bin/wasm-opt"
+asset="gnu-$program.wasm"
+"$wasm_opt" "$payload" "${opt_flags[@]}" -o "$work/$asset"
+if declare -F finish_payload >/dev/null; then
+    finish_payload
+fi
+
 git -C "$work/overlay" archive --format=tar "$overlay_commit" LICENSE wasm-process >"$work/ashell-overlay.tar"
-tar -czf "$work/gnu-env-source.tar.gz" \
+if [[ -n "$profile_dir" ]]; then
+    extra_sources+=(-C "$profile_dir" "$(basename -- "$2")")
+fi
+bundle="gnu-$program-source.tar.gz"
+tar -czf "$work/$bundle" \
     -C "$work" coreutils-9.12.tar.xz ashell-overlay.tar \
-    -C "$recipe" build.sh gnulib-wasi.c gnulib-wasi.h
-mv -- "$work/gnu-env.wasm" "$work/gnu-env-source.tar.gz" "$output/"
+    -C "$recipe" build.sh gnulib-wasi.c gnulib-wasi.h "${extra_sources[@]}"
+mv -- "$work/$asset" "$work/$bundle" "$output/"
 cd "$output"
-sha256sum gnu-env.wasm
+sha256sum "$asset"
