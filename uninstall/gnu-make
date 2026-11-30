@@ -1,0 +1,2 @@
+#!/bin/sh
+rm -f "$HOME/Documents/bin/gnu-make" "$HOME/Documents/bin/gnu-make.wasm" "$HOME/Documents/bin/gnu-make-worker.wasm"

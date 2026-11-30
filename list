@@ -25,6 +25,7 @@ gawk
 getopt
 git
 glow
+gnu-make
 gnu-pw-mgr
 graphviz
 hexdump
