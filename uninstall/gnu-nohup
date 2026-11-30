@@ -1,0 +1,2 @@
+#!/bin/sh
+rm -f "$HOME/Documents/bin/gnu-nohup" "$HOME/Documents/bin/gnu-nohup.wasm" "$HOME/Documents/bin/gnu-nohup-worker.wasm"
