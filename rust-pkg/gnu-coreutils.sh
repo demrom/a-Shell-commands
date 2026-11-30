@@ -16,6 +16,7 @@ source_digest=a480198559733e9b3da999e90543ac6f888a2caa544d8d664c5a1f17e528e210
 source_url="https://ftp.gnu.org/gnu/coreutils/coreutils-$version.tar.xz"
 recipe_dir=$(cd "$(dirname "$0")" && pwd)
 builder="$recipe_dir/build.py"
+rust_toolchain=$(<"$recipe_dir/rust-toolchain-version")
 case "$overlay_commit" in
   *[!0-9a-f]*) exit 2 ;;
 esac
@@ -86,7 +87,11 @@ sources="$catalog/sources"
 mkdir -p "$sources"
 cp "$archive" "$sources/"
 cp "$source/COPYING" "$sources/COPYING.coreutils"
-cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" "$sources/"
+cp "$recipe_dir/gnu-coreutils.sh" "$recipe_dir/gnulib-wasi.h" "$recipe_dir/gnulib-wasi.c" \
+  "$recipe_dir/rust-toolchain-version" "$sources/"
+mkdir -p "$sources/fork-profile/src"
+cp "$recipe_dir/fork-profile/"{Cargo.toml,Cargo.lock} "$sources/fork-profile/"
+cp "$recipe_dir/fork-profile/src/main.rs" "$sources/fork-profile/src/"
 overlay_repo=$(git -C "$overlay" rev-parse --show-toplevel)
 git -C "$overlay_repo" archive --format=tar "$overlay_commit" LICENSE wasm-process > "$sources/ashell-overlay.tar"
 
@@ -96,11 +101,23 @@ jq -n --arg version "$version" --arg source_url "$source_url" --arg archive_sha2
   > "$work/provenance.json"
 for command in ls sort env timeout; do
   flags=(-O2)
+  payload="$work/$command.wasm"
   case "$command" in
     ls) flags+=(--emit-exnref) ;; # SDK setjmp emits legacy Wasm exceptions.
-    timeout) flags+=(--asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork) ;;
+    timeout)
+      profile_work=$(mktemp -d "$work/fork-profile.XXXXXXXX")
+      payload="$profile_work/timeout.asyncified.wasm"
+      flags+=(--asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork)
+      ;;
   esac
-  "$wasm_opt" "src/$command" "${flags[@]}" -o "$work/$command.wasm"
-  uv run "$builder" pack-wasm "$work/$command.wasm" --name "gnu-$command" \
+  "$wasm_opt" "src/$command" "${flags[@]}" -o "$payload"
+  if [[ "$command" == timeout ]]; then
+    # Asyncify alone cannot restore a forked guest: the worker requires the snapshot exports.
+    indexed="$profile_work/timeout.wasm"
+    CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo run --locked --release \
+      --manifest-path "$recipe_dir/fork-profile/Cargo.toml" -- "$payload" "$indexed"
+    payload=$indexed
+  fi
+  uv run "$builder" pack-wasm "$payload" --name "gnu-$command" \
     --source "$catalog" --provenance "$work/provenance.json"
 done

@@ -39,8 +39,10 @@ jobs:
           version: '0.11.21'
           enable-cache: false
       - name: Prepare pinned Rust toolchain
-        if: env.GNU_CATALOG != 'true'
-        run: rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal --target wasm32-wasip1
+        run: |
+          targets=()
+          if [[ "$GNU_CATALOG" != true ]]; then targets+=(--target wasm32-wasip1); fi
+          rustup toolchain install "$( <rust-pkg/rust-toolchain-version )" --profile minimal "${targets[@]}"
       - name: Prepare pinned WASI SDK
         if: inputs.probe_ast_grep || env.GNU_CATALOG == 'true'
         run: |
