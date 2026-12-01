@@ -15,9 +15,7 @@ overlay_commit=7cee4ec8df11cfe0210ecafd1c42f60e7b5efefb
 overlay_units=(process signals fork accounts)
 overlay_flags=()
 ldflags=('-Wl,--export-if-defined=__stack_pointer')
-opt_flags=(-O2)
 extra_sources=()
-worker_entry=0
 profile_dir=
 if [[ $# == 2 ]]; then
     profile_dir=$(cd -- "$(dirname -- "$2")" && pwd -P)
@@ -109,28 +107,9 @@ lib/libcoreutils_a-opendirat.o lib/libcoreutils_a-fts.o lib/libcoreutils_a-backu
 lib/libcoreutils_a-time_rz.o lib/libcoreutils_a-mktime.o: CPPFLAGS += -include $(ASHELL_GNULIB_HEADER)
 MAKE
 
-payload="$coreutils_target"
-if declare -F build_payload >/dev/null; then
-    build_payload
-fi
 wasm_opt="$work/binaryen/bin/wasm-opt"
 asset="gnu-$program.wasm"
-"$wasm_opt" "$payload" "${opt_flags[@]}" -o "$work/$asset"
-if declare -F finish_payload >/dev/null; then
-    finish_payload
-fi
-outputs=("$asset")
-if [[ "$worker_entry" == 1 ]]; then
-    # The WebView guest has registered spawn but only a worker has typed exec.
-    "${cc[@]}" -O2 -std=c17 -Wall -Wextra -Werror "${cppflags[@]}" \
-        -D_DEFAULT_SOURCE -DASHELL_WASI_IMAGE_SPAWN \
-        "$recipe/worker-entry.c" "$overlay/process.c" "$work/libashell-process.a" \
-        -o "$work/worker-entry.wasm"
-    launcher="gnu-$program-worker.wasm"
-    "$wasm_opt" "$work/worker-entry.wasm" -O2 -o "$work/$launcher"
-    outputs+=("$launcher")
-    extra_sources+=(-C "$recipe" worker-entry.c)
-fi
+"$wasm_opt" "$coreutils_target" -O2 -o "$work/$asset"
 
 git -C "$work/overlay" archive --format=tar "$overlay_commit" LICENSE wasm-process >"$work/ashell-overlay.tar"
 if [[ -n "$profile_dir" ]]; then
@@ -140,8 +119,6 @@ bundle="gnu-$program-source.tar.gz"
 tar -czf "$work/$bundle" \
     -C "$work" coreutils-9.12.tar.xz ashell-overlay.tar \
     -C "$recipe" build.sh gnulib-wasi.c gnulib-wasi.h "${extra_sources[@]}"
-for item in "${outputs[@]}" "$bundle"; do
-    mv -- "$work/$item" "$output/"
-done
+mv -- "$work/$asset" "$work/$bundle" "$output/"
 cd "$output"
-sha256sum "${outputs[@]}"
+sha256sum "$asset"

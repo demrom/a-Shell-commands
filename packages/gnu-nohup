@@ -21,7 +21,7 @@ if [ -x "$bin/$name" ] && [ ! -L "$bin/$name" ] &&
     echo "$name is already installed"
     exit 0
 fi
-for path in "$bin/$name" "$bin/$name.wasm" "$bin/$name-worker.wasm" "$receipts/$name"; do
+for path in "$bin/$name" "$bin/$name.wasm" "$receipts/$name"; do
     if [ -e "$path" ] || [ -L "$path" ]; then
         echo "$name: refusing to replace $path; remove it before reinstalling" >&2
         exit 1

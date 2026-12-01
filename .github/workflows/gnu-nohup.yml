@@ -10,6 +10,7 @@ on:
       - 'packages/gnu-nohup'
       - 'uninstall/gnu-nohup'
       - 'list'
+      - 'pkg'
   pull_request:
     paths: *inputs
 
