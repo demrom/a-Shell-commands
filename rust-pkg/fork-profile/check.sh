@@ -30,9 +30,10 @@ done
 # Derived adversarial inputs keep the otherwise-valid ABI and module structure.
 reject() {
   local name=$1 diagnostic=$2
+  shift 2
   wasm-tools parse "$work/$name.wat" -o "$work/$name.wasm"
   wasm-tools validate "$work/$name.wasm"
-  if "$producer" "$work/$name.wasm" "$work/$name.out.wasm" > "$work/$name.stderr" 2>&1; then exit 1; fi
+  if "$producer" "$@" "$work/$name.wasm" "$work/$name.out.wasm" > "$work/$name.stderr" 2>&1; then exit 1; fi
   grep -F "$diagnostic" "$work/$name.stderr"
   test ! -e "$work/$name.out.wasm"
 }
@@ -58,16 +59,16 @@ if grep -Eq '^  \(start ' "$work/deferred.wat"; then exit 1; fi
 awk '/^\)$/ { print "  (tag $witness (param i32))"; print "  (func i32.const 1 throw $witness)" } { print }' \
   "$work/base.wat" > "$work/exception.wat"
 wasm-tools parse "$work/exception.wat" -o "$work/exception.wasm"
-"$producer" "$work/exception.wasm" "$work/exception.indexed.wasm"
+"$producer" --numeric-eh "$work/exception.wasm" "$work/exception.indexed.wasm"
 wasm-tools validate "$work/exception.indexed.wasm"
 wasm-tools print "$work/exception.indexed.wasm" > "$work/exception.indexed.wat"
 grep -F "(tag \$witness" "$work/exception.indexed.wat"
 grep -F "throw \$witness" "$work/exception.indexed.wat"
 awk '/^\)$/ { print "  (tag (param exnref))" } { print }' "$work/base.wat" > "$work/exception-ref.wat"
-reject exception-ref 'reference exception payload is not supported across fork'
+reject exception-ref 'exception tag payload contains a reference' --numeric-eh
 awk '/^\)$/ { print "  (func ref.null exn throw_ref)" } { print }' "$work/base.wat" > "$work/throw-ref.wat"
-reject throw-ref 'exception references are not supported across fork'
+reject throw-ref 'exception references are not supported across fork' --numeric-eh
 awk '/^\)$/ { print "  (func (block (result exnref) (try_table (catch_all_ref 0)) unreachable) drop)" } { print }' \
   "$work/base.wat" > "$work/catch-ref.wat"
-reject catch-ref 'exception references are not supported across fork'
+reject catch-ref 'exception references are not supported across fork' --numeric-eh
 printf 'fork-profile-ok\n'

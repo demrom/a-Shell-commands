@@ -2,15 +2,25 @@
 use std::{env, error::Error, fs, io::Write};
 use wasm_encoder::{ExportKind, ExportSection, Module, RawSection, SectionId};
 use wasmparser::{
-    Catch, DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload, RefType,
-    TypeRef, ValType, Validator, WasmFeatures,
+    BlockType, Catch, DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload,
+    RefType, TypeRef, ValType, Validator, WasmFeatures,
 };
 
 const PREFIX: &str = "__ashell_fork_v1_";
 const MAX_INITIAL_PAGES: u64 = (32 * 1024 * 1024) / 65536;
 
-fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
-    let features = WasmFeatures::WASM2.difference(WasmFeatures::SIMD) | WasmFeatures::EXCEPTIONS;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Exceptions {
+    Disabled,
+    Numeric,
+    ImmediateRethrow,
+}
+
+fn index_store(input: &[u8], exceptions: Exceptions) -> Result<Vec<u8>, Box<dyn Error>> {
+    let mut features = WasmFeatures::WASM2.difference(WasmFeatures::SIMD);
+    if exceptions != Exceptions::Disabled {
+        features.insert(WasmFeatures::EXCEPTIONS);
+    }
     let types = Validator::new_with_features(features).validate_all(input)?;
     let module_types = types.as_ref();
     let mut exports = ExportSection::new();
@@ -90,16 +100,6 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
                     );
                 }
             }
-            Payload::TagSection(tags) => {
-                for index in 0..tags.count() {
-                    let tag = types[module_types.tag_at(index)].unwrap_func();
-                    if tag.params().iter().any(|ty| matches!(ty, ValType::Ref(_))) {
-                        return Err(
-                            "reference exception payload is not supported across fork".into()
-                        );
-                    }
-                }
-            }
             Payload::DataSection(data) => {
                 for segment in data {
                     if matches!(segment?.kind, DataKind::Passive) {
@@ -149,6 +149,20 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
                     exports.export(item.name, kind, item.index);
                 }
             }
+            Payload::TagSection(tags) => {
+                // Tags are recreated by the verified image. Only numeric
+                // payloads are allowed; the snapshot cannot carry references.
+                for tag in tags {
+                    if module_types[module_types.core_type_at_in_module(tag?.func_type_idx)]
+                        .unwrap_func()
+                        .params()
+                        .iter()
+                        .any(|value| matches!(value, ValType::Ref(_)))
+                    {
+                        return Err("exception tag payload contains a reference".into());
+                    }
+                }
+            }
             Payload::StartSection { func, .. } => {
                 if func < imported_functions {
                     return Err("imported core start function".into());
@@ -161,22 +175,65 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
                         return Err("reference local is not supported across fork".into());
                     }
                 }
+                // Each entry names a structured label and whether it must
+                // flow directly into throw_ref when its block ends. The root
+                // label, loops, ifs and try_table labels cannot catch refs.
+                let mut labels = vec![(false, false)];
+                let mut rethrow = false;
                 for op in body.get_operators_reader()? {
-                    match op? {
+                    let op = op?;
+                    if exceptions == Exceptions::Numeric
+                        && (matches!(op, Operator::ThrowRef)
+                            || matches!(&op, Operator::TryTable { try_table }
+                                if try_table.catches.iter().any(|catch| matches!(catch, Catch::OneRef { .. } | Catch::AllRef { .. }))))
+                    {
+                        return Err("exception references are not supported across fork".into());
+                    }
+                    if rethrow && !matches!(op, Operator::ThrowRef) {
+                        return Err("exception reference catch is not supported across fork without immediate rethrow".into());
+                    }
+                    match op {
                         Operator::TableInit { .. } | Operator::MemoryInit { .. } => {
                             return Err(
                                 "segment initialization needs snapshot lifetime tracking".into()
                             );
                         }
-                        Operator::ThrowRef => {
-                            return Err("exception references are not supported across fork".into());
+                        Operator::Block { blockty } => {
+                            labels.push((
+                                blockty == BlockType::Type(ValType::Ref(RefType::EXNREF)),
+                                false,
+                            ));
                         }
-                        Operator::TryTable { try_table }
-                            if try_table.catches.iter().any(|catch| {
-                                matches!(catch, Catch::OneRef { .. } | Catch::AllRef { .. })
-                            }) =>
-                        {
-                            return Err("exception references are not supported across fork".into());
+                        Operator::Loop { .. } | Operator::If { .. } => labels.push((false, false)),
+                        Operator::End => rethrow = labels.pop().expect("validated control stack").1,
+                        Operator::ThrowRef if rethrow => rethrow = false,
+                        Operator::ThrowRef => {
+                            return Err(
+                                "throw_ref is not supported across fork without immediate catch"
+                                    .into(),
+                            );
+                        }
+                        Operator::TryTable { try_table } => {
+                            for catch in try_table.catches {
+                                match catch {
+                                    Catch::OneRef { .. } => return Err(
+                                        "exception reference catch is not supported across fork"
+                                            .into(),
+                                    ),
+                                    Catch::AllRef { label } => {
+                                        // Catch depths are relative to the surrounding
+                                        // labels, before pushing the try_table itself.
+                                        let index = labels.len() - 1 - label as usize;
+                                        let target = &mut labels[index];
+                                        if !target.0 {
+                                            return Err("exception reference catch is not supported across fork without an exnref block".into());
+                                        }
+                                        target.1 = true;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            labels.push((false, false));
                         }
                         _ => {}
                     }
@@ -232,12 +289,20 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
-    let [input, output] = env::args_os()
-        .skip(1)
-        .collect::<Vec<_>>()
-        .try_into()
-        .map_err(|_| "usage: ashell-fork-profile ASYNCIFIED_INPUT NEW_OUTPUT")?;
-    let output_bytes = index_store(&fs::read(input)?)?;
+    let args = env::args_os().skip(1).collect::<Vec<_>>();
+    let (exceptions, input, output) = match args.as_slice() {
+        [input, output] => (Exceptions::Disabled, input, output),
+        [option, input, output] if option == "--numeric-eh" => (Exceptions::Numeric, input, output),
+        [option, input, output] if option == "--standard-eh" => {
+            (Exceptions::ImmediateRethrow, input, output)
+        }
+        _ => {
+            return Err(
+                "usage: ashell-fork-profile [--numeric-eh|--standard-eh] ASYNCIFIED_INPUT NEW_OUTPUT".into(),
+            );
+        }
+    };
+    let output_bytes = index_store(&fs::read(input)?, exceptions)?;
     // Never overwrite the input or an already packed artifact.
     fs::OpenOptions::new()
         .write(true)

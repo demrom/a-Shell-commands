@@ -80,7 +80,7 @@ make -k -j2 CPP="$CC -E ${flags[*]}" > make.log 2>&1 || { grep -E 'error:|Error|
 "$wasm_opt" Src/zsh -O2 --fpcast-emu --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
   --emit-exnref -o "$work/zsh.asyncified.wasm"
 CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo run --locked --release \
-  --manifest-path "$recipe/fork-profile/Cargo.toml" -- "$work/zsh.asyncified.wasm" "$work/zsh.wasm"
+  --manifest-path "$recipe/fork-profile/Cargo.toml" -- --numeric-eh "$work/zsh.asyncified.wasm" "$work/zsh.wasm"
 
 # Retain notices and recipe, not upstream completion or shell function files.
 mkdir -p "$catalog/sources"
