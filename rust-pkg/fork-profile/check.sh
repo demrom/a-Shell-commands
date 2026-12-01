@@ -54,4 +54,20 @@ wasm-tools parse "$work/start.wat" -o "$work/start.wasm"
 wasm-tools print "$work/deferred.wasm" > "$work/deferred.wat"
 grep -F "(export \"__ashell_fork_v1_start\" (func \$deferred))" "$work/deferred.wat"
 if grep -Eq '^  \(start ' "$work/deferred.wat"; then exit 1; fi
+# A numeric exception tag has no identity-bearing payload to snapshot.
+awk '/^\)$/ { print "  (tag $witness (param i32))"; print "  (func i32.const 1 throw $witness)" } { print }' \
+  "$work/base.wat" > "$work/exception.wat"
+wasm-tools parse "$work/exception.wat" -o "$work/exception.wasm"
+"$producer" "$work/exception.wasm" "$work/exception.indexed.wasm"
+wasm-tools validate "$work/exception.indexed.wasm"
+wasm-tools print "$work/exception.indexed.wasm" > "$work/exception.indexed.wat"
+grep -F "(tag \$witness" "$work/exception.indexed.wat"
+grep -F "throw \$witness" "$work/exception.indexed.wat"
+awk '/^\)$/ { print "  (tag (param exnref))" } { print }' "$work/base.wat" > "$work/exception-ref.wat"
+reject exception-ref 'reference exception payload is not supported across fork'
+awk '/^\)$/ { print "  (func ref.null exn throw_ref)" } { print }' "$work/base.wat" > "$work/throw-ref.wat"
+reject throw-ref 'exception references are not supported across fork'
+awk '/^\)$/ { print "  (func (block (result exnref) (try_table (catch_all_ref 0)) unreachable) drop)" } { print }' \
+  "$work/base.wat" > "$work/catch-ref.wat"
+reject catch-ref 'exception references are not supported across fork'
 printf 'fork-profile-ok\n'

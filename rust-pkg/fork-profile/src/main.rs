@@ -2,15 +2,15 @@
 use std::{env, error::Error, fs, io::Write};
 use wasm_encoder::{ExportKind, ExportSection, Module, RawSection, SectionId};
 use wasmparser::{
-    DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload, RefType, TypeRef,
-    ValType, Validator, WasmFeatures,
+    Catch, DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload, RefType,
+    TypeRef, ValType, Validator, WasmFeatures,
 };
 
 const PREFIX: &str = "__ashell_fork_v1_";
 const MAX_INITIAL_PAGES: u64 = (32 * 1024 * 1024) / 65536;
 
 fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
-    let features = WasmFeatures::WASM2.difference(WasmFeatures::SIMD);
+    let features = WasmFeatures::WASM2.difference(WasmFeatures::SIMD) | WasmFeatures::EXCEPTIONS;
     let types = Validator::new_with_features(features).validate_all(input)?;
     let module_types = types.as_ref();
     let mut exports = ExportSection::new();
@@ -90,6 +90,16 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
                     );
                 }
             }
+            Payload::TagSection(tags) => {
+                for index in 0..tags.count() {
+                    let tag = types[module_types.tag_at(index)].unwrap_func();
+                    if tag.params().iter().any(|ty| matches!(ty, ValType::Ref(_))) {
+                        return Err(
+                            "reference exception payload is not supported across fork".into()
+                        );
+                    }
+                }
+            }
             Payload::DataSection(data) => {
                 for segment in data {
                     if matches!(segment?.kind, DataKind::Passive) {
@@ -152,13 +162,23 @@ fn index_store(input: &[u8]) -> Result<Vec<u8>, Box<dyn Error>> {
                     }
                 }
                 for op in body.get_operators_reader()? {
-                    if matches!(
-                        op?,
-                        Operator::TableInit { .. } | Operator::MemoryInit { .. }
-                    ) {
-                        return Err(
-                            "segment initialization needs snapshot lifetime tracking".into()
-                        );
+                    match op? {
+                        Operator::TableInit { .. } | Operator::MemoryInit { .. } => {
+                            return Err(
+                                "segment initialization needs snapshot lifetime tracking".into()
+                            );
+                        }
+                        Operator::ThrowRef => {
+                            return Err("exception references are not supported across fork".into());
+                        }
+                        Operator::TryTable { try_table }
+                            if try_table.catches.iter().any(|catch| {
+                                matches!(catch, Catch::OneRef { .. } | Catch::AllRef { .. })
+                            }) =>
+                        {
+                            return Err("exception references are not supported across fork".into());
+                        }
+                        _ => {}
                     }
                 }
             }
