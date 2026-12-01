@@ -27,7 +27,9 @@ jobs:
       - name: Build gnu-nohup.wasm
         run: bash build/gnu-env/build.sh "$RUNNER_TEMP/gnu-nohup" build/gnu-nohup/profile.sh
       - name: Check the catalog installer
-        run: bash build/gnu-env/check-package.sh gnu-nohup "$RUNNER_TEMP/gnu-nohup"
+        run: |
+          test ! -e "$RUNNER_TEMP/gnu-nohup/gnu-nohup-worker.wasm"
+          bash build/gnu-env/check-package.sh gnu-nohup "$RUNNER_TEMP/gnu-nohup"
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: gnu-nohup

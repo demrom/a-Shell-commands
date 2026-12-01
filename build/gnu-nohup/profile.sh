@@ -1,6 +1,6 @@
 # Sourced by build/gnu-env/build.sh.
 program=nohup
-worker_entry=1
+# Run the guest directly so nohup can redirect the terminal before WASI image replacement.
 coreutils_target=src/nohup
 overlay_commit=e90d0e6b9fd53290e362bb3423307d6e7f65d911
 overlay_units+=(resources cwd)
