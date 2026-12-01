@@ -59,6 +59,12 @@ printf '<%s>\n' "$bin.wasm" 'a b' '' >"$work/expected"
 "$bin" 'a b' '' >"$work/actual"
 cmp "$work/expected" "$work/actual"
 install_package | grep -Fx "$name is already installed"
+if [[ "$name" == gnu-nohup ]]; then
+    printf '# Modified wrapper\n' >>"$bin"
+    if install_package >"$work/bad.log" 2>&1; then exit 1; fi
+    grep -F 'refusing to replace' "$work/bad.log"
+    grep -Fx '# Modified wrapper' "$bin"
+fi
 sh "$receipt"
 test ! -e "$bin" && test ! -e "$bin.wasm"
 # pkg removes the stored uninstall script after running it.

@@ -116,9 +116,9 @@ if [[ -n "$profile_dir" ]]; then
     extra_sources+=(-C "$profile_dir" "$(basename -- "$2")")
 fi
 bundle="gnu-$program-source.tar.gz"
-tar -czf "$work/$bundle" \
+tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner --format=gnu -cf - \
     -C "$work" coreutils-9.12.tar.xz ashell-overlay.tar \
-    -C "$recipe" build.sh gnulib-wasi.c gnulib-wasi.h "${extra_sources[@]}"
+    -C "$recipe" build.sh gnulib-wasi.c gnulib-wasi.h "${extra_sources[@]}" | gzip -n >"$work/$bundle"
 mv -- "$work/$asset" "$work/$bundle" "$output/"
 cd "$output"
 sha256sum "$asset"

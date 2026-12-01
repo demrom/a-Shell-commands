@@ -8,6 +8,7 @@ catalog=${PKG_SERVER:-https://raw.githubusercontent.com/holzschu/a-Shell-command
 assets=${PKG_ASSET_SERVER:-https://github.com/holzschu/a-Shell-commands/releases/download/0.1}
 guest_sha256=48cbf81f0c25b98584dd1caf5eaf865159b39fbc679089cc61603e82ea894f2f
 uninstall_sha256=c3eb8a97040dcd39fad65cb725e4602735f6f2168b69fccb60079294a7ac130b
+wrapper_sha256=4eb23f762872991c23604bc817e896ccd829e1603737af56e23aed55268c216e
 
 matches() {
     [ -f "$1" ] && [ ! -L "$1" ] || return 1
@@ -15,7 +16,7 @@ matches() {
     [ "${digest##* }" = "$2" ]
 }
 
-if [ -x "$bin/$name" ] && [ ! -L "$bin/$name" ] &&
+if [ -x "$bin/$name" ] && matches "$bin/$name" "$wrapper_sha256" &&
     [ -x "$bin/$name.wasm" ] && matches "$bin/$name.wasm" "$guest_sha256" &&
     matches "$receipts/$name" "$uninstall_sha256"; then
     echo "$name is already installed"
@@ -64,6 +65,10 @@ cat >"$stage/$name" <<'EOF'
 #!/bin/sh
 wasm "$HOME/Documents/bin/gnu-nohup.wasm" "$@"
 EOF
+if ! matches "$stage/$name" "$wrapper_sha256"; then
+    echo "$name: wrapper SHA-256 mismatch" >&2
+    exit 1
+fi
 chmod +x "$stage/$name" "$stage/$name.wasm"
 # Directory operands keep the final basenames and fail without replacing files.
 ln "$stage/receipt/$name" "$receipts/"
