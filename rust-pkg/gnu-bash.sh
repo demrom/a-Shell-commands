@@ -66,7 +66,7 @@ bash_cv_getcwd_malloc=yes bash_cv_func_sigsetjmp=missing \
   LDFLAGS="$link_flags" \
   LIBS="$run/libashell-process.a -lwasi-emulated-signal -lwasi-emulated-getpid -lwasi-emulated-mman -lwasi-emulated-process-clocks -lsetjmp" \
   "$source/configure" --build="$(bash "$source/support/config.guess")" --host=wasm32-unknown-wasi \
-  --disable-nls --disable-job-control --disable-readline --disable-net-redirections \
+  --disable-nls --enable-job-control --disable-readline --disable-net-redirections \
   --disable-process-substitution --disable-coprocesses --without-bash-malloc
 # These upstream fallback branches omit headers used by the code they compile.
 make -C lib/sh ADDON_CFLAGS="-include $PWD/config.h -include bashintl.h -include error.h" netopen.o
