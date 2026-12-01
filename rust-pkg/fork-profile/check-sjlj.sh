@@ -37,6 +37,16 @@ reject() {
 reject tag-ref '  (tag (param externref))' 'exception tag payload contains a reference'
 reject catch-ref '  (func (block (result exnref) (try_table (catch_all_ref 0)) unreachable) drop)' \
   'exception reference catch is not supported across fork'
+reject delayed-rethrow '  (func (block (result exnref) (try_table (catch_all_ref 0)) unreachable) nop throw_ref)' \
+  'without immediate rethrow'
+reject unpaired-rethrow '  (func ref.null exn throw_ref)' 'without immediate catch'
+# A reference from catch_all_ref may flow straight into throw_ref. No call
+# or stack capture can observe the reference between the catch and rethrow.
+awk '/^\)$/ { print "  (func (block (result exnref) (try_table (catch_all_ref 0)) unreachable) throw_ref)" } { print }' \
+  "$work/standard.wat" > "$work/immediate-rethrow.wat"
+wasm-tools parse "$work/immediate-rethrow.wat" -o "$work/immediate-rethrow.wasm"
+"$producer" --standard-eh "$work/immediate-rethrow.wasm" "$work/immediate-rethrow.indexed.wasm"
+wasm-tools validate "$work/immediate-rethrow.indexed.wasm"
 "$producer" --standard-eh "$work/standard.wasm" "$work/indexed.wasm"
 wasm-tools validate "$work/indexed.wasm"
 "$wabt/bin/wasm2c" -n sjlj "$work/indexed.wasm" -o "$work/sjlj-indexed.c"

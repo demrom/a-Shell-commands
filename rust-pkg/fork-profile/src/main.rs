@@ -2,8 +2,8 @@
 use std::{env, error::Error, fs, io::Write};
 use wasm_encoder::{ExportKind, ExportSection, Module, RawSection, SectionId};
 use wasmparser::{
-    Catch, DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload, RefType,
-    TypeRef, ValType, Validator, WasmFeatures,
+    BlockType, Catch, DataKind, ElementKind, Encoding, ExternalKind, Operator, Parser, Payload,
+    RefType, TypeRef, ValType, Validator, WasmFeatures,
 };
 
 const PREFIX: &str = "__ashell_fork_v1_";
@@ -168,24 +168,58 @@ fn index_store(input: &[u8], standard_eh: bool) -> Result<Vec<u8>, Box<dyn Error
                         return Err("reference local is not supported across fork".into());
                     }
                 }
+                // Each entry names a structured label and whether it must
+                // flow directly into throw_ref when its block ends. The root
+                // label, loops, ifs and try_table labels cannot catch refs.
+                let mut labels = vec![(false, false)];
+                let mut rethrow = false;
                 for op in body.get_operators_reader()? {
-                    match op? {
+                    let op = op?;
+                    if rethrow && !matches!(op, Operator::ThrowRef) {
+                        return Err("exception reference catch is not supported across fork without immediate rethrow".into());
+                    }
+                    match op {
                         Operator::TableInit { .. } | Operator::MemoryInit { .. } => {
                             return Err(
                                 "segment initialization needs snapshot lifetime tracking".into()
                             );
                         }
-                        Operator::ThrowRef => {
-                            return Err("throw_ref is not supported across fork".into());
+                        Operator::Block { blockty } => {
+                            labels.push((
+                                blockty == BlockType::Type(ValType::Ref(RefType::EXNREF)),
+                                false,
+                            ));
                         }
-                        Operator::TryTable { try_table }
-                            if try_table.catches.iter().any(|catch| {
-                                matches!(catch, Catch::OneRef { .. } | Catch::AllRef { .. })
-                            }) =>
-                        {
+                        Operator::Loop { .. } | Operator::If { .. } => labels.push((false, false)),
+                        Operator::End => rethrow = labels.pop().expect("validated control stack").1,
+                        Operator::ThrowRef if rethrow => rethrow = false,
+                        Operator::ThrowRef => {
                             return Err(
-                                "exception reference catch is not supported across fork".into()
+                                "throw_ref is not supported across fork without immediate catch"
+                                    .into(),
                             );
+                        }
+                        Operator::TryTable { try_table } => {
+                            for catch in try_table.catches {
+                                match catch {
+                                    Catch::OneRef { .. } => return Err(
+                                        "exception reference catch is not supported across fork"
+                                            .into(),
+                                    ),
+                                    Catch::AllRef { label } => {
+                                        // Catch depths are relative to the surrounding
+                                        // labels, before pushing the try_table itself.
+                                        let index = labels.len() - 1 - label as usize;
+                                        let target = &mut labels[index];
+                                        if !target.0 {
+                                            return Err("exception reference catch is not supported across fork without an exnref block".into());
+                                        }
+                                        target.1 = true;
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            labels.push((false, false));
                         }
                         _ => {}
                     }
