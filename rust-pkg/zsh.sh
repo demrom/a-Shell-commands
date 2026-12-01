@@ -51,7 +51,9 @@ for unit in accounts cwd fd-flags fork identity mktemp open-null process resourc
 done
 "$AR" rcs "$work/libashell-process.a" "${objects[@]}"
 export CC="${cc[*]}" CPPFLAGS="${flags[*]}" CFLAGS="-O2 -g0 -ffile-prefix-map=$work=/build"
-export LDFLAGS='-Wl,--wrap=chdir,--wrap=fcntl,--wrap=open,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc'
+# The interactive terminfo lookup can nest two 32 KiB buffers plus other
+# frames. With wasm-ld's 64 KiB default, its next libc path lookup traps.
+export LDFLAGS='-Wl,-z,stack-size=262144,--wrap=chdir,--wrap=fcntl,--wrap=open,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc'
 export LIBS="$work/libashell-process.a -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman"
 
 mkdir -p "$work/terminal" "$work/shell"
