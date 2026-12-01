@@ -43,7 +43,7 @@ cc=("$sdk/bin/clang" --target=wasm32-unknown-wasip1)
 export AR="$sdk/bin/llvm-ar" RANLIB="$sdk/bin/llvm-ranlib"
 flags=("-I$overlay/include" -D_WASI_EMULATED_SIGNAL -D_WASI_EMULATED_GETPID -D_WASI_EMULATED_PROCESS_CLOCKS -D_WASI_EMULATED_MMAN)
 objects=()
-for unit in accounts cwd fd-flags fork identity mktemp process resources signals tty; do
+for unit in accounts cwd fd-flags fork identity mktemp open-null process resources signals tty; do
   object="$work/$unit.o"
   "${cc[@]}" -O2 -std=c17 "${flags[@]}" -D_DEFAULT_SOURCE -DASHELL_WASI_IMAGE_EXEC -DASHELL_WASI_IMAGE_SPAWN \
     -c "$overlay/$unit.c" -o "$object"
@@ -51,7 +51,7 @@ for unit in accounts cwd fd-flags fork identity mktemp process resources signals
 done
 "$AR" rcs "$work/libashell-process.a" "${objects[@]}"
 export CC="${cc[*]}" CPPFLAGS="${flags[*]}" CFLAGS="-O2 -g0 -ffile-prefix-map=$work=/build"
-export LDFLAGS='-Wl,--wrap=chdir,--wrap=fcntl,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc'
+export LDFLAGS='-Wl,--wrap=chdir,--wrap=fcntl,--wrap=open,--wrap=__wasilibc_find_relpath,--wrap=__wasilibc_find_relpath_alloc'
 export LIBS="$work/libashell-process.a -lwasi-emulated-getpid -lwasi-emulated-signal -lwasi-emulated-process-clocks -lwasi-emulated-mman"
 
 mkdir -p "$work/terminal" "$work/shell"
