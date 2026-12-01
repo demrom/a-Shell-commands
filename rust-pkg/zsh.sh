@@ -74,8 +74,10 @@ ac_cv_func_getrusage=no CPPFLAGS="$CPPFLAGS -I$work/terminal/include" CFLAGS="$C
 # Zsh's signames generator invokes CPP directly without CPPFLAGS.
 make -k -j2 CPP="$CC -E ${flags[*]}" > make.log 2>&1 || { grep -E 'error:|Error|undefined symbol' make.log >&2; exit 1; }
 
-# Binaryen 133 cannot Asyncify try_table. Convert legacy EH only after the pass.
-"$wasm_opt" Src/zsh -O2 --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
+# ZLE registers invalidate_list(void) as a Hookfn taking two arguments.
+# Normalize C function-pointer casts before Asyncify without patching Zsh.
+# Binaryen 133 cannot Asyncify try_table. Convert legacy EH only afterward.
+"$wasm_opt" Src/zsh -O2 --fpcast-emu --asyncify --pass-arg=asyncify-imports@ashell_v1.process_fork \
   --emit-exnref -o "$work/zsh.asyncified.wasm"
 CARGO_TARGET_DIR="$work/fork-profile-target" rustup run "$rust_toolchain" cargo run --locked --release \
   --manifest-path "$recipe/fork-profile/Cargo.toml" -- "$work/zsh.asyncified.wasm" "$work/zsh.wasm"
