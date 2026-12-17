@@ -54,7 +54,7 @@ cmake -S "$bin_src" -B "$work/cmake" -G Ninja \
   "-DCMAKE_TOOLCHAIN_FILE=$sdk/share/cmake/wasi-sdk-p1.cmake" \
   -DCMAKE_BUILD_TYPE=MinSizeRel -DBUILD_TESTS=OFF -DBUILD_SHARED_LIBS=OFF \
   -DBUILD_LLVM_DWARF=OFF \
-  '-DCMAKE_CXX_FLAGS=-fwasm-exceptions -mllvm -wasm-use-legacy-eh=false' \
+  '-DCMAKE_CXX_FLAGS=-fwasm-exceptions' \
   '-DCMAKE_EXE_LINKER_FLAGS=-fwasm-exceptions -lunwind -Wl,-z,stack-size=5242880,--strip-all' >&2
 nice -n 15 cmake --build "$work/cmake" --target wasm-opt --parallel 4 >&2
 opt=$work/cmake/bin/wasm-opt

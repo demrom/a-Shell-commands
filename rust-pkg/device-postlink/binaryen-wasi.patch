@@ -49,17 +49,20 @@
  
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -186,7 +186,8 @@
+@@ -186,7 +186,11 @@
  
  include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
  include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/third_party/FP16/include)
 -if(BUILD_LLVM_DWARF)
++if(CMAKE_SYSTEM_NAME STREQUAL "WASI")
++  add_compile_options(-mllvm -wasm-use-legacy-eh=false)
++endif()
 +# Outlining uses the vendored LLVM allocator even with DWARF disabled.
 +if(BUILD_LLVM_DWARF OR CMAKE_SYSTEM_NAME STREQUAL "WASI")
    include_directories(SYSTEM ${CMAKE_CURRENT_SOURCE_DIR}/third_party/llvm-project/include)
  endif()
  
-@@ -461,6 +462,14 @@
+@@ -461,6 +465,14 @@
  binaryen_setup_rpath(binaryen)
  if(BUILD_LLVM_DWARF)
    target_link_libraries(binaryen PRIVATE llvm_dwarf)
