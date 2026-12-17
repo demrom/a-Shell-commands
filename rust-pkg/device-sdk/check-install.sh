@@ -104,7 +104,17 @@ printf '\n# Update fixture\n' >> "$work/next/MANIFEST"
 pin "$catalog/sdk/$asset"
 pkg update
 grep -Fq '# Update fixture' "$sdk/MANIFEST"
-pkg install
+# pkg can print Done after a failed reinstall. Require a fresh uninstall
+# receipt and both generations before testing rollback.
+mv "$remove" "$work/prior-uninstall"
+pkg install > "$work/reinstall.log" 2>&1
+if grep -q '^llvm-22:' "$work/reinstall.log"; then
+  cat "$work/reinstall.log" >&2
+  exit 1
+fi
+cmp "$work/prior-uninstall" "$remove"
+cmp "$work/next/MANIFEST" "$sdk/MANIFEST"
+cmp "$work/original" "$HOME/Library/.ashell-posix-sdk.previous/MANIFEST"
 sh "$remove" --rollback
 cmp "$work/original" "$sdk/MANIFEST"
 sh "$remove" --sdk-only
