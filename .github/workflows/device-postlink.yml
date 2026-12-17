@@ -70,3 +70,24 @@ jobs:
             "$RUNNER_TEMP/postlink/payload/tools/wasm-opt.wasm"
           cmp "$RUNNER_TEMP/postlink/payload/tools/ashell-fork-profile.wasm" \
             "$RUNNER_TEMP/check/tools/ashell-fork-profile.wasm"
+      - name: Stage the optimizer and its license notices
+        if: github.event_name == 'push' && github.repository == 'demrom/a-Shell-commands'
+        run: |
+          set -euo pipefail
+          payload="$RUNNER_TEMP/postlink/payload"
+          dest="$RUNNER_TEMP/optimizer"
+          mkdir -p "$dest/licenses/binaryen" "$dest/licenses/wasi-libc"
+          cp "$payload/tools/wasm-opt.wasm" "$dest/"
+          cd "$payload/licenses/postlink"
+          cp llvm.txt "$dest/licenses/"
+          cp binaryen/{LICENSE,FP16.txt,llvm.txt,llvm-support.txt} "$dest/licenses/binaryen/"
+          cp wasi-libc/{LICENSE,LICENSE-APACHE,LICENSE-APACHE-LLVM,LICENSE-MIT,cloudlibc.txt,musl.txt,musl-fts.txt} "$dest/licenses/wasi-libc/"
+          cd "$dest"
+          sha256sum wasm-opt.wasm licenses/llvm.txt licenses/*/* | tee SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: github.event_name == 'push' && github.repository == 'demrom/a-Shell-commands'
+        with:
+          name: wasi-optimizer
+          path: ${{ runner.temp }}/optimizer
+          retention-days: 1
+          if-no-files-found: error
