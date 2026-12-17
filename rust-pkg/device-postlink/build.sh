@@ -9,7 +9,10 @@ if (( $# != 1 )); then
 fi
 here=$(cd "$(dirname "$0")" && pwd -P)
 sdk=$(cd "${WASI_SDK_PATH:?set WASI_SDK_PATH to WASI SDK 34.0}" && pwd -P)
-test "$(<"$sdk/VERSION")" = 34.0
+if ! IFS= read -r version < "$sdk/VERSION" || [[ $version != 34.0 ]]; then
+  echo "WASI_SDK_PATH must point to WASI SDK 34.0." >&2
+  exit 1
+fi
 mkdir -- "$1"
 work=$(cd "$1" && pwd -P)
 
