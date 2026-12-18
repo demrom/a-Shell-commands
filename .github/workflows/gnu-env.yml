@@ -33,7 +33,7 @@ jobs:
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          repository: holzschu/a-shell
+          repository: demrom/a-shell
           ref: ${{ steps.overlay.outputs.commit }}
           path: webview-host
           sparse-checkout-cone-mode: false

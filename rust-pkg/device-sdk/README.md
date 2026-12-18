@@ -2,6 +2,19 @@
 
 The overlay supplies Preview 1 headers, static process libraries and linker response files for Full's `llvm-22` package. It depends on the stock Full sysroot's libc, compiler runtime, emulation libraries and setjmp library. The legacy and modern EH variants use the same overlay archives.
 
+## Preview in the fork
+
+This preview uses the [SDK archive](https://github.com/demrom/a-Shell-commands/releases/tag/llvm22-sdk-76cb7b82f) and [matching a-Shell sources](https://github.com/demrom/a-shell/tree/407177ecb0092247210416d3d43dd06f1da13013). In Full, select the catalog for this install only.
+
+```sh
+PKG_SERVER=https://raw.githubusercontent.com/demrom/a-Shell-commands/llvm22-sdk-76cb7b82f/ pkg install llvm-22
+cat "$HOME/Library/ashell-posix-sdk/MANIFEST"
+```
+
+Check for `process_overlay=76cb7b82f22abc72bb0e28d006eab3f3a434f0c5` and `postlink=1`. Installation temporarily needs space for a copy of `Library/usr`. Keep other package operations idle during an update. Older versions of `pkg` can drop the uninstall receipt if removal fails.
+
+The catalog supplies the SDK. Automatic linking and new spawn actions also require a compatible Full build with the Clang driver and runtime changes. Mini runs the resulting commands with the matching runtime. The upstream release procedure below applies to maintainers.
+
 ## Build and verify
 
 Use Bash, WASI SDK 34.0, bsdtar, gzip and shasum. Set `ASHELL_SOURCE` to an a-Shell Git checkout containing the commit in `rust-pkg/process-overlay-version`. The output directory must already exist.
