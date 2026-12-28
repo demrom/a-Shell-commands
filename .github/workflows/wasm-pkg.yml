@@ -40,9 +40,9 @@ jobs:
           case "$GITHUB_REF" in
             refs/heads/ci/wasm-pkg-gnu-process)
               if [[ -f rust-pkg/gnu-coreutils.sh ]]; then kind=gnu; fi ;;
-            refs/heads/ci/wasm-pkg-bash|refs/heads/upstream/bash-wasi)
+            refs/heads/ci/wasm-pkg-bash-cloud-8148471266|refs/heads/ci/wasm-pkg-bash|refs/heads/upstream/bash-wasi)
               if [[ -f rust-pkg/gnu-bash.sh ]]; then kind=bash; fi ;;
-            refs/heads/ci/wasm-pkg-zsh)
+            refs/heads/ci/wasm-pkg-zsh-cloud-8148471266|refs/heads/ci/wasm-pkg-zsh)
               if [[ -f rust-pkg/zsh.sh && -f rust-pkg/zsh-kit.sh ]]; then kind=zsh; fi ;;
           esac
           echo "kind=$kind" >> "$GITHUB_OUTPUT"
